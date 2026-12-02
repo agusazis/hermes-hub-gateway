@@ -1151,7 +1151,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 cat = data.get("category", "canonical")
                 name = data.get("name", "slot")
                 val = data.get("body", "")
-                author = data.get("profile_id", "Agus Azis")
+                author = data.get("profile_id") or data.get("author") or "Unknown Operator"
                 ws = data.get("workspace_id", "ai-agents")
 
                 logger.info(f"[DIRECT-MUTATION] Memory event received for {cat}:{name} by {author}")
