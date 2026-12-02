@@ -68,8 +68,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SKIP_DEPS_CHECK: "true"
         with:
-          tagName: v0.8.82
-          releaseName: "Hermes Hub Gateway v0.8.82"
-          releaseBody: "Release v0.8.82: Global MCP Toggles (MikroTik & Remote SSH), Auto Cache Invalidation & Tooltip UI."
+          tagName: v0.8.83
+          releaseName: "Hermes Hub Gateway v0.8.83"
+          releaseBody: "Release v0.8.83: Dynamic OS Author Resolution (Linux/Windows) & Multi-Target MCP Audit Host Visibility."
           releaseDraft: false
           prerelease: false

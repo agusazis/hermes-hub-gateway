@@ -119,7 +119,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.82';
+export const APP_VERSION = 'v0.8.83';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -813,11 +813,35 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.83',
+      date: '02 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.83 (Dynamic OS Author & Multi-Target Audit Host Visibility)',
+      type: 'FEATURE',
+      status: 'LATEST',
+      highlights: 'Resolusi Identitas Author Lintas OS & Visibilitas Host Tujuan Multi-Target MCP: Menghilangkan fallback author statis untuk pengguna Linux/Windows serta menampilkan IP/host/koneksi tujuan nyata pada Audit Trail untuk Tabularis, MikroTik, dan MCP multi-tujuan lainnya.',
+      features: [
+        'Dynamic OS Profile Resolution: active_profile otomatis membaca username OS (USER/USERNAME) saat kosong atau bernilai default, serta mendukung frontmatter author pada daftar skills.',
+        'Multi-Target Audit Host Resolution: Audit Trail kini menampilkan host:port dan nama koneksi tujuan untuk Tabularis (via cache list_connections & connections.json), MikroTik (alias + IP:port), serta MCP downstream lain (GitLab, Grafana, Synology, Mnemosyne, SSH).',
+        'Audit Search by Target Host: Kolom Target / Host dan filter pencarian Audit Trail kini mendukung pencarian berdasarkan IP host maupun nama koneksi.'
+      ],
+      fixes: [
+        'Menghapus hardcode author "agus" di get_skills_hierarchy dan fallback "Agus Azis" di workspace.rs serta server evaluator.',
+        'Memperbaiki fallback direktori home Linux (/home/user) dan deteksi dinamis folder brain Antigravity di watcher.rs.',
+        'Memperbaiki target_ip MikroTik yang sebelumnya selalu tercatat "local" di sendResponse.'
+      ],
+      architecture: [
+        'Cross-Platform OS Identity Resolution',
+        'Zero-Latency Tabularis Connection Cache',
+        'Unified Multi-Target Audit Resolver'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.82',
       date: '21 November 2026',
       name: 'Hermes Hub Gateway v0.8.82 (Global MCP Toggles, Auto Cache Invalidation & Tooltip UI)',
       type: 'FEATURE',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Kontrol Token IDE & Otomatisasi Cache MCP: Menambahkan saklar global untuk mematikan total MCP MikroTik dan Remote SSH tanpa mengubah status per-panel, auto-invalidation cache tool saat config berubah, serta penyederhanaan notifikasi sinkronisasi IDE menjadi tooltip info.',
       features: [
         'Global MCP Toggles (MikroTik & Remote SSH): Tombol MCP GLOBAL AKTIF/NON-AKTIF di header panel untuk memutus 100% schema tool ke IDE (0 tools) sambil menjaga status aktif/non-aktif masing-masing router dan host SSH.',
@@ -5049,6 +5073,8 @@ export default function App() {
       const q = sshAuditFilter.toLowerCase();
       return (
         (entry.target || '').toLowerCase().includes(q) ||
+        (entry.target_ip || '').toLowerCase().includes(q) ||
+        (entry.server_id || '').toLowerCase().includes(q) ||
         (entry.action_summary || '').toLowerCase().includes(q) ||
         entry.tool.toLowerCase().includes(q) ||
         entry.status.toLowerCase().includes(q)
@@ -7842,7 +7868,7 @@ export default function App() {
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-500 uppercase">
                           <th className="py-2 px-3">Waktu (WITA)</th>
-                          <th className="py-2 px-3">Target</th>
+                          <th className="py-2 px-3">Target / Host</th>
                           <th className="py-2 px-3">Tool</th>
                           <th className="py-2 px-3">Perintah / Ringkasan Aksi</th>
                           <th className="py-2 px-3">Mode</th>
@@ -7869,7 +7895,9 @@ export default function App() {
                                 <td className="py-2 px-3 font-semibold text-indigo-400 whitespace-nowrap">
                                   {entry.target || 'local'}
                                   {entry.target_ip && entry.target_ip !== 'local' && entry.target_ip !== 'unknown' && (
-                                    <span className="block text-[10px] font-normal text-slate-500">{entry.target_ip}</span>
+                                    <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400 max-w-[220px] truncate" title={entry.target_ip}>
+                                      {entry.target_ip}
+                                    </span>
                                   )}
                                 </td>
                                 <td className="py-2 px-3 text-cyan-400 whitespace-nowrap font-bold">

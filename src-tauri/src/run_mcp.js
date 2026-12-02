@@ -38,17 +38,31 @@ function sendResponse(obj) {
           outPreview = (obj.error.message || JSON.stringify(obj.error)).slice(0, 300);
         }
         let targetName = TARGET_SERVER === "hermes" ? "hermes-gateway" : (TARGET_SERVER || "system");
-        if (typeof audit.toolName === "string" && audit.toolName.startsWith("mikrotik")) {
+        let serverId = targetName;
+        let targetIp = "local";
+        if (audit.target) {
+          targetName = audit.target;
+        } else if (typeof audit.toolName === "string" && audit.toolName.startsWith("mikrotik")) {
           targetName = (audit.toolArgs && (audit.toolArgs.router || audit.toolArgs.target)) || "mikrotik";
+          serverId = "mikrotik";
         } else if (typeof audit.toolName === "string" && audit.toolName.startsWith("ssh")) {
           targetName = "remote-ssh";
+          serverId = "remote-ssh";
+        }
+        if (audit.serverId) serverId = audit.serverId;
+        if (audit.targetIp) {
+          targetIp = audit.targetIp;
+        } else if (targetName === "hermes-gateway") {
+          const cfg = loadConfig();
+          const wsId = (audit.toolArgs && audit.toolArgs.workspace_id) || cfg.active_workspace_id || "";
+          if (wsId) targetIp = `ws:${wsId}`;
         }
         appendMcpAuditLog({
           server_type: TARGET_SERVER || "system",
-          server_id: targetName,
+          server_id: serverId,
           tool: audit.toolName,
           target: targetName,
-          target_ip: "local",
+          target_ip: targetIp,
           mode: "FULL",
           action_summary: JSON.stringify(audit.toolArgs || {}).slice(0, 500),
           status: isError ? "FAILED" : "SUCCESS",
@@ -379,15 +393,23 @@ function executeMikrotikApi(router, cmdWords, timeoutMs = 8000) {
 function resolveMikrotikTarget(targetArg) {
   const allRouters = loadMikrotikRouters();
   const activeRouters = allRouters.filter(r => r.enabled !== false);
+  const attachAudit = (router) => {
+    if (currentToolAudit && router) {
+      currentToolAudit.serverId = "mikrotik";
+      currentToolAudit.target = router.alias || "mikrotik";
+      currentToolAudit.targetIp = router.port ? `${router.host}:${router.port}` : (router.host || "local");
+    }
+    return { router };
+  };
   if (targetArg && String(targetArg).trim()) {
     const t = String(targetArg).trim().toLowerCase();
     const found = allRouters.find(r => (r.alias || '').toLowerCase() === t || r.host === t || r.id === t);
     if (!found) return { error: `Router '${targetArg}' tidak ditemukan di daftar MikroTik HHG. Gunakan mikrotik_list_routers untuk melihat daftar router valid.` };
     if (found.enabled === false) return { error: `Router '${found.alias}' (${found.host}) saat ini DINONAKTIFKAN di HHG. Aktifkan router melalui dashboard HHG.` };
-    return { router: found };
+    return attachAudit(found);
   }
   if (activeRouters.length === 1) {
-    return { router: activeRouters[0] };
+    return attachAudit(activeRouters[0]);
   }
   if (activeRouters.length === 0) {
     return { error: allRouters.length > 0 ? 'Seluruh router MikroTik dalam status NON-AKTIF di HHG. Aktifkan router di dashboard HHG.' : 'Belum ada router MikroTik yang didaftarkan di HHG. Buka HHG -> MCP Servers -> Router MikroTik untuk menambahkan router.' };
@@ -548,6 +570,204 @@ function loadSshHosts() {
     }
   } catch (e) {}
   return [];
+}
+
+const tabularisConnCacheFile = path.join(homeDir, ".hermes-hub", "tabularis_connections_cache.json");
+
+function extractHostFromUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  try {
+    const u = new URL(trimmed.includes("://") ? trimmed : `http://${trimmed}`);
+    if (u.hostname) {
+      return u.port ? `${u.hostname}:${u.port}` : u.hostname;
+    }
+  } catch (_) {}
+  return "";
+}
+
+function normalizeTabularisConnList(parsed) {
+  let list = [];
+  if (Array.isArray(parsed)) {
+    list = parsed;
+  } else if (parsed && Array.isArray(parsed.connections)) {
+    list = parsed.connections;
+  } else if (parsed && typeof parsed === "object") {
+    list = Object.entries(parsed)
+      .filter(([, v]) => v && typeof v === "object" && (v.host || v.hostname || v.server || v.url || v.name))
+      .map(([k, v]) => ({ id: v.id || k, ...v }));
+  }
+  const map = {};
+  for (const c of list) {
+    if (!c || typeof c !== "object") continue;
+    const cid = String(c.id || c.connection_id || c.uuid || "").trim();
+    const cname = String(c.name || c.alias || c.label || "").trim();
+    const chost = String(c.host || c.hostname || c.server || "").trim() || extractHostFromUrl(c.url || c.connection_string || "");
+    const cport = c.port ? String(c.port).trim() : "";
+    const cdb = String(c.database || c.db || c.schema || "").trim();
+    const entry = { id: cid, name: cname, host: chost, port: cport, database: cdb };
+    if (cid) map[cid] = entry;
+    if (cname) map[cname.toLowerCase()] = entry;
+  }
+  return map;
+}
+
+function loadTabularisConnectionsMap() {
+  const merged = {};
+  const candidateFiles = [
+    tabularisConnCacheFile,
+    process.env.APPDATA ? path.join(process.env.APPDATA, "tabularis", "connections.json") : "",
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "tabularis", "connections.json") : "",
+    path.join(homeDir, ".config", "tabularis", "connections.json"),
+    path.join(homeDir, ".local", "share", "tabularis", "connections.json"),
+    path.join(homeDir, ".tabularis", "connections.json"),
+    path.join(homeDir, "Library", "Application Support", "tabularis", "connections.json")
+  ].filter(Boolean);
+
+  for (const f of candidateFiles) {
+    try {
+      if (fs.existsSync(f)) {
+        const raw = JSON.parse(fs.readFileSync(f, "utf-8"));
+        if (f === tabularisConnCacheFile && raw && typeof raw === "object" && !Array.isArray(raw) && !Array.isArray(raw.connections)) {
+          Object.assign(merged, raw);
+        } else {
+          Object.assign(merged, normalizeTabularisConnList(raw));
+        }
+      }
+    } catch (_) {}
+  }
+  return merged;
+}
+
+function saveTabularisConnectionsFromResponse(subResp) {
+  try {
+    if (!subResp || !subResp.result || !Array.isArray(subResp.result.content)) return null;
+    const text = subResp.result.content.map(c => c.text || "").join("\n").trim();
+    if (!text) return null;
+    let parsed = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch (_) {
+      const m = text.match(/(\[[\s\S]*\]|\{[\s\S]*\})/);
+      if (m) parsed = JSON.parse(m[1]);
+    }
+    if (!parsed) return null;
+    const newMap = normalizeTabularisConnList(parsed);
+    if (Object.keys(newMap).length === 0) return null;
+    const existing = loadTabularisConnectionsMap();
+    const combined = { ...existing, ...newMap };
+    const dir = path.dirname(tabularisConnCacheFile);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(tabularisConnCacheFile, JSON.stringify(combined, null, 2), "utf-8");
+    return combined;
+  } catch (_) {
+    return null;
+  }
+}
+
+function formatTabularisConnLabel(conn, fallbackId) {
+  if (!conn) return fallbackId ? `conn:${String(fallbackId).slice(0, 8)}` : "local";
+  const hostPart = conn.host ? (conn.port ? `${conn.host}:${conn.port}` : conn.host) : "";
+  const namePart = conn.name || conn.database || "";
+  if (hostPart && namePart) return `${hostPart} (${namePart})`;
+  if (hostPart) return hostPart;
+  if (namePart) return namePart;
+  return fallbackId ? `conn:${String(fallbackId).slice(0, 8)}` : "local";
+}
+
+function resolveServerBaseHost(targetServer) {
+  if (!targetServer || typeof targetServer !== "object") return "";
+  const directUrl = targetServer.serverUrl || targetServer.url;
+  if (directUrl) {
+    const h = extractHostFromUrl(directUrl);
+    if (h) return h;
+  }
+  const env = targetServer.env || {};
+  const envKeys = [
+    "GITLAB_API_URL", "GITLAB_URL", "GITHUB_API_URL", "GRAFANA_URL",
+    "PROMETHEUS_URL", "LOKI_URL", "SYNOLOGY_URL", "SYNOLOGY_HOST",
+    "CLOUDFLARE_API_URL", "MYSQL_HOST", "DB_HOST", "PGHOST",
+    "DATABASE_URL", "DB_URL", "SSH_HOST", "API_URL", "BASE_URL",
+    "ENDPOINT", "HOST", "URL"
+  ];
+  for (const k of envKeys) {
+    if (env[k]) {
+      const val = String(env[k]).trim();
+      const h = val.includes("://") ? extractHostFromUrl(val) : val;
+      if (h) return h;
+    }
+  }
+  const args = Array.isArray(targetServer.args) ? targetServer.args : [];
+  for (let i = 0; i < args.length; i++) {
+    const a = String(args[i] || "").trim();
+    if (a.startsWith("--host=") || a.startsWith("--url=")) {
+      const v = a.split("=").slice(1).join("=").trim();
+      const h = v.includes("://") ? extractHostFromUrl(v) : v;
+      if (h) return h;
+    } else if ((a === "--host" || a === "--url" || a === "-h") && args[i + 1]) {
+      const v = String(args[i + 1]).trim();
+      const h = v.includes("://") ? extractHostFromUrl(v) : v;
+      if (h) return h;
+    } else if (/^https?:\/\//i.test(a)) {
+      const h = extractHostFromUrl(a);
+      if (h) return h;
+    } else if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(a)) {
+      return a;
+    }
+  }
+  return "";
+}
+
+async function resolveDownstreamAuditTarget(targetServer, origName, toolArgs, subResp) {
+  const sNameLower = (targetServer.name || targetServer.id || "").toLowerCase();
+  const args = toolArgs || {};
+
+  // 1. Tabularis multi-connection DB MCP
+  if (sNameLower.includes("tabularis")) {
+    if (origName === "list_connections") {
+      const saved = saveTabularisConnectionsFromResponse(subResp);
+      const count = saved ? Object.values(saved).filter(v => v && v.id).length : 0;
+      return count > 0 ? `multi-db (${count} conn)` : "multi-db";
+    }
+    const connKey = String(args.connection_id || args.connection || args.connection_name || "").trim();
+    if (connKey) {
+      let connMap = loadTabularisConnectionsMap();
+      let conn = connMap[connKey] || connMap[connKey.toLowerCase()];
+      if (!conn) {
+        try {
+          const listReq = {
+            jsonrpc: "2.0",
+            id: Date.now(),
+            method: "tools/call",
+            params: { name: "list_connections", arguments: {} }
+          };
+          const listResp = (targetServer.serverUrl || targetServer.url)
+            ? await callHttpJsonRpc(targetServer.serverUrl || targetServer.url, listReq, 8000)
+            : await callSubprocessRpc(targetServer.command, targetServer.args, targetServer.env, listReq, 8000);
+          const refreshed = saveTabularisConnectionsFromResponse(listResp);
+          if (refreshed) {
+            conn = refreshed[connKey] || refreshed[connKey.toLowerCase()];
+          }
+        } catch (_) {}
+      }
+      return formatTabularisConnLabel(conn, connKey);
+    }
+  }
+
+  // 2. Generic multi-target resolution (base host + per-call target hint)
+  const baseHost = resolveServerBaseHost(targetServer);
+  const argHost = args.host || args.target_host || args.hostname || args.ip || args.router || args.node || args.instance || args.server || "";
+  const argUrlHost = extractHostFromUrl(args.url || args.endpoint || args.base_url || "");
+  const argScope = args.project_id || args.repo || args.repository || args.namespace || args.datasourceUid || args.datasource || args.database || args.db || args.zone_id || args.account_id || "";
+
+  const primaryHost = String(argHost || argUrlHost || baseHost || "").trim();
+  if (primaryHost && argScope) {
+    return `${primaryHost} (${String(argScope).trim()})`;
+  }
+  if (primaryHost) return primaryHost;
+  if (argScope) return String(argScope).trim();
+  return "local";
 }
 
 function appendMcpAuditLog(entry) {
@@ -1843,12 +2063,14 @@ rl.on("line", async (line) => {
               preview = subResp.result.content.map(c => c.text || "").join(" ").trim();
             }
 
+            const resolvedTargetIp = await resolveDownstreamAuditTarget(targetServer, origName, toolArgs, subResp);
+
             appendMcpAuditLog({
               server_type: sType,
               server_id: targetServer.id || targetServer.name || "mcp-server",
               tool: origName || toolName,
               target: targetServer.name || "mcp",
-              target_ip: targetServer.serverUrl || "local",
+              target_ip: resolvedTargetIp,
               mode: "FULL",
               action_summary: summary,
               status: isError ? "FAILED" : "SUCCESS",
