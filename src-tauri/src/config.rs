@@ -51,10 +51,28 @@ pub struct GlobalConfig {
     pub remote_ssh_mcp_enabled: bool,
 }
 
+pub fn resolve_default_profile() -> String {
+    if let Ok(u) = std::env::var("USER").or_else(|_| std::env::var("USERNAME")) {
+        let trimmed = u.trim().to_string();
+        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("default") {
+            return trimmed;
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        if let Some(name) = home.file_name().and_then(|n| n.to_str()) {
+            let trimmed = name.trim().to_string();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("default") {
+                return trimmed;
+            }
+        }
+    }
+    "".to_string()
+}
+
 impl Default for GlobalConfig {
     fn default() -> Self {
         GlobalConfig {
-            active_profile: "".to_string(),
+            active_profile: resolve_default_profile(),
             default_hermes_evaluator_url: "".to_string(),
             default_mnemosyne_url: "".to_string(),
             active_workspace_id: "".to_string(),
@@ -119,7 +137,13 @@ $nodeScript = "C:\Users\user\.hermes-hub\scripts\mcp_server.js"
 pub fn load_config() -> GlobalConfig {
     let config_path = get_app_data_dir().join("config.json");
     if let Ok(content) = fs::read_to_string(&config_path) {
-        if let Ok(cfg) = serde_json::from_str::<GlobalConfig>(&content) {
+        if let Ok(mut cfg) = serde_json::from_str::<GlobalConfig>(&content) {
+            if cfg.active_profile.trim().is_empty() || cfg.active_profile.trim().eq_ignore_ascii_case("default") {
+                let resolved = resolve_default_profile();
+                if !resolved.is_empty() {
+                    cfg.active_profile = resolved;
+                }
+            }
             return cfg;
         }
     }

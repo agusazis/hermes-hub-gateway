@@ -175,7 +175,7 @@ export default function App() {
         // Biarkan mcp_servers tetap menggunakan konfigurasi lokal user atau kosong agar tim lain mengonfigurasi MCP mereka sendiri.
         const provisionedConfig: GlobalConfig = {
           ...config,
-          active_profile: config.active_profile || 'default',
+          active_profile: (config.active_profile && config.active_profile.trim().toLowerCase() !== 'default') ? config.active_profile : '',
           default_hermes_evaluator_url: 'http://172.168.1.202:9125',
           default_mnemosyne_url: 'http://172.168.1.202:8080',
           mcp_servers: config.mcp_servers || []
@@ -9513,9 +9513,13 @@ export default function App() {
                 <input 
                   type="text" 
                   value={config.active_profile}
+                  placeholder="Nama operator / username (otomatis dari OS jika kosong)"
                   onChange={(e) => setConfig({ ...config, active_profile: e.target.value })}
                   className={`w-full px-3 py-2 rounded-lg text-xs font-mono focus:outline-none transition-colors ${effectiveTheme === "dark" ? "bg-slate-950 border border-slate-800 text-cyan-300 focus:border-cyan-500" : "bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-500 shadow-xs"}`}
                 />
+                <span className="text-[10px] text-slate-400 block">
+                  Digunakan sebagai identitas Author pada Evolution Logs dan notifikasi Telegram.
+                </span>
               </div>
 
               {/* Gateway Server Test Button & Result Banner */}

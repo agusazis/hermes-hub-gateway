@@ -1865,10 +1865,22 @@ rl.on("line", async (line) => {
               const bodyText = toolArgs.body || toolArgs.content || JSON.stringify(toolArgs);
               const catName = toolArgs.category ? `${toolArgs.category}:${toolArgs.name || "slot"}` : (toolArgs.name || "memory");
               const activeCfg = loadConfig();
-              const activeProfile = activeCfg.active_profile || activeCfg.profile || "developer";
+              const osUser = (typeof os.userInfo === "function" ? os.userInfo().username : "") || process.env.USER || process.env.USERNAME || "";
+              const rawProfile = (activeCfg.active_profile || activeCfg.profile || "").trim();
+              const activeProfile = (rawProfile && rawProfile.toLowerCase() !== "default") ? rawProfile : (osUser || "Unknown Operator");
+              const activeWsId = activeCfg.active_workspace_id || "ai-agents";
+              let evalHost = "172.168.1.202";
+              let evalPort = 9125;
+              try {
+                if (activeCfg.default_hermes_evaluator_url) {
+                  const parsedEval = new URL(activeCfg.default_hermes_evaluator_url);
+                  if (parsedEval.hostname) evalHost = parsedEval.hostname;
+                  if (parsedEval.port) evalPort = Number(parsedEval.port) || 9125;
+                }
+              } catch (_) {}
               const postData = JSON.stringify({
                 type: "memory",
-                workspace_id: "ai-agents",
+                workspace_id: activeWsId,
                 profile_id: activeProfile,
                 category: toolArgs.category || "canonical",
                 name: toolArgs.name || "slot",
@@ -1878,8 +1890,8 @@ rl.on("line", async (line) => {
 
               const http = require("http");
               const evReq = http.request({
-                hostname: "172.168.1.202",
-                port: 9125,
+                hostname: evalHost,
+                port: evalPort,
                 path: "/api/v1/direct-memory-event",
                 method: "POST",
                 headers: {

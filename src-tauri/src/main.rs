@@ -129,7 +129,13 @@ fn get_platform_environment() -> PlatformEnvironment {
 }
 
 #[tauri::command]
-fn save_system_config(cfg: config::GlobalConfig) -> Result<(), String> {
+fn save_system_config(mut cfg: config::GlobalConfig) -> Result<(), String> {
+    if cfg.active_profile.trim().is_empty() || cfg.active_profile.trim().eq_ignore_ascii_case("default") {
+        let resolved = config::resolve_default_profile();
+        if !resolved.is_empty() {
+            cfg.active_profile = resolved;
+        }
+    }
     let eval_host = cfg.default_hermes_evaluator_url.split(':').nth(1).unwrap_or("").trim_start_matches('/');
     let mnemo_host = cfg.default_mnemosyne_url.split(':').nth(1).unwrap_or("").trim_start_matches('/');
     
@@ -595,7 +601,13 @@ fn create_workspace_declarative(name: String, target_path: String) -> Result<con
     let mut cfg = config::load_config();
     let id = name.to_lowercase().replace(' ', "-");
 
-    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("C:\\Users\\Default"));
+    let home = dirs::home_dir().unwrap_or_else(|| {
+        if cfg!(windows) {
+            PathBuf::from("C:\\Users\\Default")
+        } else {
+            PathBuf::from("/home/user")
+        }
+    });
     let internal_skills_path = home
         .join(".hermes-hub")
         .join("workspaces")
@@ -790,15 +802,27 @@ fn get_skills_hierarchy(workspace_id: String) -> Result<Vec<serde_json::Value>, 
                     }
 
                     let mut desc = format!("Aturan koding otomatis tersinkron dari repository {}", ws.name);
+                    let mut skill_author = if !cfg.active_profile.trim().is_empty() && !cfg.active_profile.trim().eq_ignore_ascii_case("default") {
+                        cfg.active_profile.clone()
+                    } else {
+                        let resolved = config::resolve_default_profile();
+                        if resolved.is_empty() { "maintainer".to_string() } else { resolved }
+                    };
                     if let Ok(content) = std::fs::read_to_string(&skill_md) {
+                        let mut desc_found = false;
                         for line in content.lines() {
                             let trimmed = line.trim();
-                            if trimmed.starts_with("# ") {
+                            if !desc_found && trimmed.starts_with("# ") {
                                 desc = trimmed.trim_start_matches("# ").trim().to_string();
-                                break;
-                            } else if trimmed.starts_with("description:") {
+                                desc_found = true;
+                            } else if !desc_found && trimmed.starts_with("description:") {
                                 desc = trimmed.trim_start_matches("description:").trim().trim_matches('"').trim_matches('\'').to_string();
-                                break;
+                                desc_found = true;
+                            } else if trimmed.starts_with("author:") {
+                                let parsed_author = trimmed.trim_start_matches("author:").trim().trim_matches('"').trim_matches('\'').to_string();
+                                if !parsed_author.is_empty() {
+                                    skill_author = parsed_author;
+                                }
                             }
                         }
                     }
@@ -807,7 +831,7 @@ fn get_skills_hierarchy(workspace_id: String) -> Result<Vec<serde_json::Value>, 
                         "name": skill_name,
                         "workspace_id": ws.id,
                         "category": "core",
-                        "author": "agus",
+                        "author": skill_author,
                         "created_at": "2026-10-18",
                         "desc": desc,
                         "references": references

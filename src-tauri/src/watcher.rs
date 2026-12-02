@@ -26,12 +26,18 @@ pub struct ReviewResponsePayload {
 }
 
 pub async fn start_watcher_loop(app: AppHandle) {
-    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("C:\\Users\\Default"));
+    let home = dirs::home_dir().unwrap_or_else(|| {
+        if cfg!(windows) {
+            PathBuf::from("C:\\Users\\Default")
+        } else {
+            PathBuf::from("/home/user")
+        }
+    });
     let mut brain_dirs = Vec::new();
     let p_ide = home.join(".gemini").join("antigravity-ide").join("brain");
     let p_agy = home.join(".gemini").join("antigravity").join("brain");
-    if p_ide.exists() { brain_dirs.push(p_ide); }
-    if p_agy.exists() { brain_dirs.push(p_agy); }
+    if p_ide.exists() { brain_dirs.push(p_ide.clone()); }
+    if p_agy.exists() { brain_dirs.push(p_agy.clone()); }
 
     println!("[Watcher] Monitoring Antigravity Brain dirs: {:?}", brain_dirs);
 
@@ -57,6 +63,13 @@ pub async fn start_watcher_loop(app: AppHandle) {
 
     loop {
         tokio::time::sleep(Duration::from_millis(2500)).await;
+
+        if !brain_dirs.contains(&p_ide) && p_ide.exists() {
+            brain_dirs.push(p_ide.clone());
+        }
+        if !brain_dirs.contains(&p_agy) && p_agy.exists() {
+            brain_dirs.push(p_agy.clone());
+        }
 
         if brain_dirs.is_empty() {
             continue;
@@ -124,9 +137,15 @@ pub async fn start_watcher_loop(app: AppHandle) {
                                         "file": path.to_string_lossy()
                                     }));
 
+                                    let resolved_profile = if cfg.active_profile.trim().is_empty() || cfg.active_profile.trim().eq_ignore_ascii_case("default") {
+                                        crate::config::resolve_default_profile()
+                                    } else {
+                                        cfg.active_profile.clone()
+                                    };
+
                                     let payload = ReviewRequestPayload {
                                         client: "hermes-hub-gateway".to_string(),
-                                        profile_id: cfg.active_profile.clone(),
+                                        profile_id: resolved_profile,
                                         workspace_id: active_ws.id.clone(),
                                         conversation_id: conv_id.clone(),
                                         transcript_tail: tail_window.to_string(),

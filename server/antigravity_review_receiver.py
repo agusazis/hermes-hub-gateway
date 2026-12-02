@@ -652,6 +652,59 @@ def auto_register_skill_inventory(skill_name: str, desc: str):
         logger.warning(f"Failed to auto-register skill {skill_name} in inventory: {e}")
 
 
+CANONICAL_SKILL_DOMAINS = {
+    # JasperReports cluster -> simgos2-jasper-reports
+    "jasper-report-bridge": "simgos2-jasper-reports",
+    "jasper-report-design": "simgos2-jasper-reports",
+    "jasper-report-engine": "simgos2-jasper-reports",
+    "jasper-report-engineering": "simgos2-jasper-reports",
+    "jasper-report-generator": "simgos2-jasper-reports",
+    "jasper-report-templates": "simgos2-jasper-reports",
+    "jasperreports-template-authoring": "simgos2-jasper-reports",
+    "jasperreports-template-engine": "simgos2-jasper-reports",
+    "jasperreports-template-management": "simgos2-jasper-reports",
+    "jasperreports-template-ops": "simgos2-jasper-reports",
+    "jasperreports-template-patterns": "simgos2-jasper-reports",
+    "jasper-reports": "simgos2-jasper-reports",
+
+    # PHP 8.2 & EL9 cluster -> simgos2-el9-deployment
+    "php-migration-el9": "simgos2-el9-deployment",
+    "php82-migration-ops": "simgos2-el9-deployment",
+    "simgos2-el9-migration": "simgos2-el9-deployment",
+    "simgos2-el9-php-migration": "simgos2-el9-deployment",
+    "simgos2-el9-php82-migration": "simgos2-el9-deployment",
+    "simgos2-el9-upgrade": "simgos2-el9-deployment",
+    "simgos2-php82-migration": "simgos2-el9-deployment",
+    "simgos2-server-migration": "simgos2-el9-deployment",
+    "simgos2-vm-runtime": "simgos2-el9-deployment",
+
+    # Deployment / RPM / Cluster cluster -> simgos2-deployment-ops
+    "simgos2-cicd-deploy": "simgos2-deployment-ops",
+    "simgos2-cicd-deployment": "simgos2-deployment-ops",
+    "simgos2-cluster-ops": "simgos2-deployment-ops",
+    "simgos2-deploy-automation": "simgos2-deployment-ops",
+    "simgos2-deploy-operations": "simgos2-deployment-ops",
+    "simgos2-deployment": "simgos2-deployment-ops",
+    "simgos2-ops-deployment": "simgos2-deployment-ops",
+    "simgos2-rpm-deployment": "simgos2-deployment-ops",
+    "simgos2-server-ops": "simgos2-deployment-ops",
+    "production-deployment-safety": "simgos2-deployment-ops",
+    "simgos2-production-safety": "simgos2-deployment-ops",
+
+    # MCP Server cluster -> mcp-server-dev
+    "mcp-server-development": "mcp-server-dev",
+    "mcp-server-integration": "mcp-server-dev",
+    "mcp-stdio-wrapper": "mcp-server-dev",
+
+    # BPJS VClaim cluster -> simgos2-bpjs-vclaim
+    "bpjs-vclaim": "simgos2-bpjs-vclaim",
+    "bpjs-vclaim-integration": "simgos2-bpjs-vclaim",
+    "simgos2-bpjs-bridging": "simgos2-bpjs-vclaim",
+
+    # Backup cluster -> simgos2-db-backup
+    "simgos2-db-backup-restore": "simgos2-db-backup"
+}
+
 KNOWN_CANONICAL_REFERENCES = {
     "simgos2-frontend-extjs": [
         "plugin_overrides.md",
@@ -690,6 +743,21 @@ KNOWN_CANONICAL_REFERENCES = {
 def resolve_canonical_reference(target_file: str, title: str) -> str:
     """Normalizes slightly varied reference filenames into existing canonical references to prevent overlapping."""
     parts = target_file.split("/")
+
+    # 0. Coerce fragmented skill names into canonical skill domains
+    if len(parts) >= 2 and parts[0] == "skills":
+        raw_skill = parts[1]
+        canonical_skill = CANONICAL_SKILL_DOMAINS.get(raw_skill)
+        if not canonical_skill:
+            for frag_prefix, target_canon in [("jasper", "simgos2-jasper-reports"), ("el9", "simgos2-el9-deployment"), ("php82", "simgos2-el9-deployment"), ("mcp", "mcp-server-dev"), ("bpjs", "simgos2-bpjs-vclaim")]:
+                if frag_prefix in raw_skill.lower():
+                    canonical_skill = target_canon
+                    break
+        if canonical_skill and canonical_skill != raw_skill:
+            logger.info(f"[ROUTER:COERCE] Coercing fragmented skill '{raw_skill}' -> canonical '{canonical_skill}'")
+            parts[1] = canonical_skill
+            target_file = "/".join(parts)
+
     if "references" not in parts or not target_file.endswith(".md"):
         return target_file
 
@@ -1012,7 +1080,18 @@ def background_worker():
 
                 for act in actions:
                     act_type = act.get("type", "skill")
-                    author_name = task.get("git_target", {}).get("author_name") or task.get("profile_id") or task.get("client") or "Hermes Agent"
+                    git_target = task.get("git_target") or {}
+                    raw_profile = (task.get("profile_id") or "").strip()
+                    if raw_profile.lower() in ("", "default"):
+                        raw_profile = ""
+                    raw_author = (task.get("author") or "").strip()
+                    author_name = (
+                        (git_target.get("author_name") or "").strip()
+                        or raw_profile
+                        or raw_author
+                        or (task.get("client") or "").strip()
+                        or "Unknown Operator"
+                    )
                     ws_id = task.get("workspace_id") or "default"
 
                     if act_type == "skill":
@@ -1151,7 +1230,10 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 cat = data.get("category", "canonical")
                 name = data.get("name", "slot")
                 val = data.get("body", "")
-                author = data.get("profile_id") or data.get("author") or "Unknown Operator"
+                raw_profile = (data.get("profile_id") or "").strip()
+                if raw_profile.lower() in ("", "default"):
+                    raw_profile = ""
+                author = raw_profile or (data.get("author") or "").strip() or "Unknown Operator"
                 ws = data.get("workspace_id", "ai-agents")
 
                 logger.info(f"[DIRECT-MUTATION] Memory event received for {cat}:{name} by {author}")
