@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.84';
+export const APP_VERSION = 'v0.8.85';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,30 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.85',
+      date: '04 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.85 (Dynamic Skill List & Viewer Refresh on Workspace Switch)',
+      type: 'HOTFIX',
+      status: 'LATEST',
+      highlights: 'Perbaikan sinkronisasi daftar SOP & Skills serta viewer SKILL.md agar langsung memuat ulang data workspace yang baru dipilih.',
+      features: [
+        'Dynamic Workspace Skill Loader: Memanggil get_skills_hierarchy secara otomatis saat berpindah workspace maupun setelah Sync Rules Now.',
+        'Strict Workspace Isolation in UI: Daftar dan penghitung SOP & Skills hanya menampilkan item milik workspace yang sedang dipilih.'
+      ],
+      fixes: [
+        'Memperbaiki bug daftar skill dan path viewer SKILL.md yang tetap menampilkan workspace sebelumnya saat berganti workspace di Workspaces & Skills Manager.'
+      ],
+      architecture: [
+        'Workspace-Scoped Skill Hierarchy Reload'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.84',
       date: '04 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.84 (Parallel Multi-Workspace & Dynamic Context Resolution)',
       type: 'FEATURE',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Dukungan Multi-Workspace Paralel: Beberapa workspace kini dapat berjalan bersamaan dengan resolusi konteks otomatis per sesi IDE/CWD tanpa saling menimpa.',
       features: [
         'Dynamic Workspace Resolution (run_mcp.js & mcp_bridge.rs): Resolusi konteks otomatis berdasarkan parameter workspace_id, argumen --workspace, MCP roots / process.cwd() terhadap target_path, hingga fallback active_workspace_id.',
@@ -4081,12 +4100,13 @@ export default function App() {
     };
   }, []);
 
-  const handleOpenSkill = async (s: SkillHierarchyItem) => {
+  const handleOpenSkill = async (s: SkillHierarchyItem, workspaceIdOverride?: string) => {
     let realisticContent = 'Memuat isi berkas SKILL.md dari disk...';
+    const targetWorkspaceId = workspaceIdOverride || s.workspace_id || config.active_workspace_id;
 
     try {
       const res: any = await invoke('get_skill_detail', {
-        workspaceId: config.active_workspace_id,
+        workspaceId: targetWorkspaceId,
         skillName: s.name
       });
       if (res && res.content) {
@@ -4107,12 +4127,37 @@ export default function App() {
     setRefFileContent('');
   };
 
-  const handleSelectReference = async (skillName: string, refFileName: string) => {
+  const loadWorkspaceSkills = async (workspaceId: string) => {
+    if (!workspaceId) {
+      setSkillsHierarchy([]);
+      setSelectedSkill(null);
+      setSelectedRefFile(null);
+      setRefFileContent('');
+      return;
+    }
+
+    setSelectedSkill(null);
+    setSelectedRefFile(null);
+    setRefFileContent('');
+
+    try {
+      const list = await invoke<SkillHierarchyItem[]>('get_skills_hierarchy', { workspaceId });
+      const normalized = Array.isArray(list) ? list : [];
+      setSkillsHierarchy(normalized);
+      if (normalized.length > 0) {
+        await handleOpenSkill(normalized[0], workspaceId);
+      }
+    } catch (_) {
+      setSkillsHierarchy([]);
+    }
+  };
+
+  const handleSelectReference = async (skillName: string, refFileName: string, workspaceIdOverride?: string) => {
     setSelectedRefFile(refFileName);
     setLoadingRefContent(true);
     try {
       const res: any = await invoke('get_skill_reference_content', {
-        workspaceId: config.active_workspace_id,
+        workspaceId: workspaceIdOverride || config.active_workspace_id,
         skillName: skillName,
         referenceFile: refFileName
       });
@@ -4173,15 +4218,10 @@ export default function App() {
       }
 
       // 2. Sinkronkan aturan rules & timpa berkas AGENTS.md di project tujuan
-      const res: any = await invoke('trigger_manual_sync');
+      const res: any = await invoke('trigger_manual_sync', { workspaceId: config.active_workspace_id });
 
       // 3. Muat ulang daftar skill & reference nyata hasil sinkronisasi git
-      try {
-        const dynamicSkills: any = await invoke('get_skills_hierarchy', { workspaceId: config.active_workspace_id });
-        if (dynamicSkills && dynamicSkills.length > 0) {
-          setSkillsHierarchy(dynamicSkills);
-        }
-      } catch (_) {}
+      await loadWorkspaceSkills(config.active_workspace_id);
 
       // 4. Otomatis refresh audit readiness score setelah sync selesai
       try {
@@ -6482,6 +6522,7 @@ export default function App() {
                             const updated = { ...config, active_workspace_id: ws.id };
                             setConfig(updated);
                             invoke("save_system_config", { cfg: updated });
+                            loadWorkspaceSkills(ws.id);
                           }}
                           className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                             isSelected 
@@ -6604,7 +6645,7 @@ export default function App() {
                                 : (effectiveTheme === 'dark' ? 'text-slate-400 hover:text-white border-transparent' : 'text-slate-600 hover:text-slate-900 border-transparent font-medium')
                             }`}
                           >
-                            <Shield className="w-3.5 h-3.5 text-indigo-500" /> SOP & Skills ({skillsHierarchy.filter(s => s.workspace_id === currentWs.id).length || skillsHierarchy.length})
+                            <Shield className="w-3.5 h-3.5 text-indigo-500" /> SOP & Skills ({skillsHierarchy.filter(s => s.workspace_id === currentWs.id).length})
                           </button>
                         </div>
                       </div>
@@ -6744,11 +6785,11 @@ export default function App() {
                             {/* Sub-Panel Kiri: List SOP (Col 5) */}
                             <div className="col-span-5 space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
                               {skillsHierarchy
-                                .filter(s => s.name.toLowerCase().includes(skillSearchQuery.toLowerCase()))
+                                .filter(s => s.workspace_id === currentWs.id && s.name.toLowerCase().includes(skillSearchQuery.toLowerCase()))
                                 .map((skill) => (
                                   <div
-                                    key={skill.name}
-                                    onClick={() => handleOpenSkill(skill)}
+                                    key={`${skill.workspace_id}:${skill.name}`}
+                                    onClick={() => handleOpenSkill(skill, currentWs.id)}
                                     className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
                                       selectedSkill?.name === skill.name
                                         ? (effectiveTheme === 'dark' ? "bg-cyan-500/10 border-cyan-500/40 text-cyan-300" : "bg-cyan-50/80 border-cyan-400/60 text-cyan-900 shadow-xs")
