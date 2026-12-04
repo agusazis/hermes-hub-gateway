@@ -194,7 +194,7 @@ pub async fn start_watcher_loop(app: AppHandle) {
                                                         "time": Utc::now().to_rfc3339()
                                                     }));
 
-                                                    sync_rules_from_git(&active_ws).await;
+                                                    sync_rules_from_git(&target_ws).await;
                                                 }
                                             }
                                         }
