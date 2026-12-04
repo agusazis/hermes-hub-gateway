@@ -1,4 +1,4 @@
-use crate::config::{load_config, GitTarget};
+use crate::config::{load_config, GitTarget, GlobalConfig, Workspace};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -6,6 +6,26 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+
+fn resolve_workspace_for_transcript(cfg: &GlobalConfig, content: &str, default_ws: &Workspace) -> Workspace {
+    let norm_content = content.replace("\\\\", "/").replace('\\', "/").to_lowercase();
+    let mut best_match: Option<(usize, Workspace)> = None;
+
+    for ws in cfg.workspaces.iter().filter(|w| w.enabled) {
+        let norm_target = ws.target_path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase();
+        if norm_target.is_empty() {
+            continue;
+        }
+        if norm_content.contains(&norm_target) {
+            let len = norm_target.len();
+            if best_match.as_ref().map_or(true, |(best_len, _)| len > *best_len) {
+                best_match = Some((len, ws.clone()));
+            }
+        }
+    }
+
+    best_match.map(|(_, ws)| ws).unwrap_or_else(|| default_ws.clone())
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ReviewRequestPayload {
@@ -80,12 +100,11 @@ pub async fn start_watcher_loop(app: AppHandle) {
             continue;
         }
 
-        let active_ws = match cfg.workspaces.iter().find(|w| w.id == cfg.active_workspace_id).cloned() {
+        let default_ws = match cfg.workspaces.iter().find(|w| w.id == cfg.active_workspace_id).cloned()
+            .or_else(|| cfg.workspaces.iter().find(|w| w.enabled).cloned())
+            .or_else(|| cfg.workspaces.first().cloned()) {
             Some(w) => w,
-            None => match cfg.workspaces.first().cloned() {
-                Some(first) => first,
-                None => continue,
-            },
+            None => continue,
         };
 
         for brain_dir in &brain_dirs {
@@ -143,16 +162,18 @@ pub async fn start_watcher_loop(app: AppHandle) {
                                         cfg.active_profile.clone()
                                     };
 
+                                    let target_ws = resolve_workspace_for_transcript(&cfg, &content, &default_ws);
+
                                     let payload = ReviewRequestPayload {
                                         client: "hermes-hub-gateway".to_string(),
                                         profile_id: resolved_profile,
-                                        workspace_id: active_ws.id.clone(),
+                                        workspace_id: target_ws.id.clone(),
                                         conversation_id: conv_id.clone(),
                                         transcript_tail: tail_window.to_string(),
-                                        git_target: active_ws.git_target.clone(),
+                                        git_target: target_ws.git_target.clone(),
                                     };
 
-                                    let evaluator_url = format!("{}/review", active_ws.hermes_evaluator_url.trim_end_matches('/'));
+                                    let evaluator_url = format!("{}/review", target_ws.hermes_evaluator_url.trim_end_matches('/'));
                                     let client = reqwest::Client::builder()
                                         .timeout(Duration::from_secs(45))
                                         .build()

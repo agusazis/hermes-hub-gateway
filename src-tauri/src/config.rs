@@ -31,6 +31,8 @@ pub struct Workspace {
     pub hermes_evaluator_url: String,
     pub mnemosyne_url: String,
     pub git_target: Option<GitTarget>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 fn default_true() -> bool {

@@ -205,12 +205,23 @@ async fn start_named_pipe_server() {
 
 async fn process_jsonrpc_request(request: JsonRpcRequest) -> JsonRpcResponse {
     let cfg = crate::config::load_config();
-    let raw_skills_dir = match cfg.workspaces.iter().find(|w| w.id == cfg.active_workspace_id).cloned() {
+    let req_ws_id = request.params.as_ref().and_then(|p| {
+        p.get("arguments")
+            .and_then(|a| a.get("workspace_id"))
+            .or_else(|| p.get("workspace_id"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+    }).filter(|s| !s.is_empty());
+
+    let selected_ws = req_ws_id
+        .and_then(|id| cfg.workspaces.iter().find(|w| w.id == id || w.name == id).cloned())
+        .or_else(|| cfg.workspaces.iter().find(|w| w.id == cfg.active_workspace_id).cloned())
+        .or_else(|| cfg.workspaces.iter().find(|w| w.enabled).cloned())
+        .or_else(|| cfg.workspaces.first().cloned());
+
+    let raw_skills_dir = match selected_ws {
         Some(w) => PathBuf::from(&w.internal_skills_path),
-        None => match cfg.workspaces.first().cloned() {
-            Some(first) => PathBuf::from(&first.internal_skills_path),
-            None => dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".hermes-hub").join("skills"),
-        },
+        None => dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".hermes-hub").join("skills"),
     };
     let skills_dir = if raw_skills_dir.join("skills").is_dir() {
         raw_skills_dir.join("skills")

@@ -624,6 +624,7 @@ fn create_workspace_declarative(name: String, target_path: String) -> Result<con
         hermes_evaluator_url: cfg.default_hermes_evaluator_url.clone(),
         mnemosyne_url: cfg.default_mnemosyne_url.clone(),
         git_target: None,
+        enabled: true,
     };
 
     let target_dir = PathBuf::from(&target_path);
@@ -647,15 +648,17 @@ async fn update_agents_template_from_github() -> Result<serde_json::Value, Strin
     match workspace::fetch_agents_template_from_github().await {
         Ok(msg) => {
             let cfg = config::load_config();
-            if let Some(active_ws) = cfg.workspaces.iter().find(|w| w.id == cfg.active_workspace_id) {
-                let target_dir = std::path::PathBuf::from(&active_ws.target_path);
+            let mut applied_count = 0usize;
+            for ws in cfg.workspaces.iter().filter(|w| w.enabled || w.id == cfg.active_workspace_id) {
+                let target_dir = std::path::PathBuf::from(&ws.target_path);
                 if target_dir.exists() {
-                    let _ = workspace::scaffold_new_agents_structure(&target_dir, &active_ws.name);
+                    let _ = workspace::scaffold_new_agents_structure(&target_dir, &ws.name);
+                    applied_count += 1;
                 }
             }
             Ok(serde_json::json!({
                 "success": true,
-                "message": format!("{} dan otomatis diterapkan ke workspace aktif!", msg)
+                "message": format!("{} dan otomatis diterapkan ke {} workspace aktif!", msg, applied_count)
             }))
         },
         Err(e) => Err(e)
@@ -663,12 +666,13 @@ async fn update_agents_template_from_github() -> Result<serde_json::Value, Strin
 }
 
 #[tauri::command]
-async fn trigger_manual_sync() -> serde_json::Value {
+async fn trigger_manual_sync(workspace_id: Option<String>) -> serde_json::Value {
     let cfg = config::load_config();
-    let ws = match cfg.workspaces.iter().find(|w| w.id == cfg.active_workspace_id).cloned() {
+    let target_id = workspace_id.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| cfg.active_workspace_id.clone());
+    let ws = match cfg.workspaces.iter().find(|w| w.id == target_id).cloned() {
         Some(w) => w,
         None => {
-            if let Some(first) = cfg.workspaces.first().cloned() {
+            if let Some(first) = cfg.workspaces.iter().find(|w| w.enabled).cloned().or_else(|| cfg.workspaces.first().cloned()) {
                 first
             } else {
                 return serde_json::json!({

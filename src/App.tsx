@@ -95,6 +95,7 @@ interface Workspace {
   hermes_evaluator_url: string;
   mnemosyne_url: string;
   git_target?: GitTarget;
+  enabled?: boolean;
 }
 
 interface GlobalConfig {
@@ -119,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.83';
+export const APP_VERSION = 'v0.8.84';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -813,11 +814,33 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.84',
+      date: '04 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.84 (Parallel Multi-Workspace & Dynamic Context Resolution)',
+      type: 'FEATURE',
+      status: 'LATEST',
+      highlights: 'Dukungan Multi-Workspace Paralel: Beberapa workspace kini dapat berjalan bersamaan dengan resolusi konteks otomatis per sesi IDE/CWD tanpa saling menimpa.',
+      features: [
+        'Dynamic Workspace Resolution (run_mcp.js & mcp_bridge.rs): Resolusi konteks otomatis berdasarkan parameter workspace_id, argumen --workspace, MCP roots / process.cwd() terhadap target_path, hingga fallback active_workspace_id.',
+        'Multi-Workspace Transcript Routing (watcher.rs): Deteksi otomatis workspace tujuan dari isi transcript.jsonl untuk evaluasi & penyimpanan memori yang terisolasi per proyek.',
+        'Parallel Workspace Toggles (Workspaces & Skills Manager): Toggle ACTIVE/PAUSED independen per workspace di UI serta sinkronisasi template AGENTS.md ke seluruh workspace aktif.'
+      ],
+      fixes: [
+        'Menghapus hardcode direktori skills "ai-agents" pada run_mcp.js agar seluruh handler hermes_* dan hook Mnemosyne dinamis mengikuti workspace sesi.'
+      ],
+      architecture: [
+        'Per-Session Dynamic Workspace Resolver',
+        'Multi-Workspace Watcher Routing',
+        'Non-Blocking Parallel Workspace Toggles'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.83',
       date: '02 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.83 (Dynamic OS Author & Multi-Target Audit Host Visibility)',
       type: 'FEATURE',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Resolusi Identitas Author Lintas OS & Visibilitas Host Tujuan Multi-Target MCP: Menghilangkan fallback author statis untuk pengguna Linux/Windows serta menampilkan IP/host/koneksi tujuan nyata pada Audit Trail untuk Tabularis, MikroTik, dan MCP multi-tujuan lainnya.',
       features: [
         'Dynamic OS Profile Resolution: active_profile otomatis membaca username OS (USER/USERNAME) saat kosong atau bernilai default, serta mendukung frontmatter author pada daftar skills.',
@@ -6442,7 +6465,7 @@ export default function App() {
                 </div>
 
                 <div className="text-[10px] font-mono uppercase text-slate-500 px-1 flex items-center justify-between">
-                  <span>Daftar Workspaces ({config.workspaces.length})</span>
+                  <span>Daftar Workspaces ({config.workspaces.filter(w => w.enabled !== false).length}/{config.workspaces.length} Aktif)</span>
                   <span>Status</span>
                 </div>
 
@@ -6451,6 +6474,7 @@ export default function App() {
                     .filter(w => w.name.toLowerCase().includes(wsSearchQuery.toLowerCase()) || w.target_path.toLowerCase().includes(wsSearchQuery.toLowerCase()))
                     .map((ws) => {
                       const isSelected = config.active_workspace_id === ws.id;
+                      const isEnabled = ws.enabled !== false;
                       return (
                         <div 
                           key={ws.id}
@@ -6473,15 +6497,26 @@ export default function App() {
                         }`}>
                               {ws.name}
                             </span>
-                            {isSelected ? (
-                              <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-                                ACTIVE
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-mono text-slate-500 bg-slate-950 px-2 py-0.5 rounded-md border border-slate-800">
-                                SWITCH
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const nextWorkspaces = config.workspaces.map(item =>
+                                  item.id === ws.id ? { ...item, enabled: !(item.enabled !== false) } : item
+                                );
+                                const updated = { ...config, workspaces: nextWorkspaces };
+                                setConfig(updated);
+                                invoke("save_system_config", { cfg: updated });
+                              }}
+                              title={isEnabled ? "Nonaktifkan workspace ini dari sesi paralel" : "Aktifkan workspace ini untuk sesi paralel"}
+                              className={`text-[10px] font-mono px-2 py-0.5 rounded-md border transition-colors ${
+                                isEnabled
+                                  ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20"
+                                  : "text-slate-500 bg-slate-950/60 border-slate-700 hover:text-slate-300"
+                              }`}
+                            >
+                              {isEnabled ? "ACTIVE" : "PAUSED"}
+                            </button>
                           </div>
                           <div className="text-[10px] text-slate-400 truncate font-mono">
                             {ws.target_path}
@@ -6524,8 +6559,12 @@ export default function App() {
                         <div className="space-y-1">
                           <div className="flex items-center gap-2.5">
                             <h3 className={`font-bold text-base font-mono ${effectiveTheme === "dark" ? "text-white" : "text-slate-900"}`}>{currentWs.name}</h3>
-                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-mono font-semibold">
-                              ZERO-POLLUTION ACTIVE
+                            <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-semibold ${
+                              currentWs.enabled !== false
+                                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                                : "bg-slate-500/10 text-slate-400 border-slate-500/20"
+                            }`}>
+                              {currentWs.enabled !== false ? "ZERO-POLLUTION ACTIVE" : "PAUSED"}
                             </span>
                           </div>
                           <div className={`text-xs font-mono ${effectiveTheme === "dark" ? "text-slate-300" : "text-slate-700"}`}>

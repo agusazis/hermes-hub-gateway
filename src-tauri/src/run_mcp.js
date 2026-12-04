@@ -7,17 +7,102 @@ const crypto = require("crypto");
 const { spawn } = require("child_process");
 
 const homeDir = process.env.HOME || process.env.USERPROFILE || (typeof os.homedir === "function" ? os.homedir() : "/home/user");
-// Parse command line arguments: e.g. node run_mcp.js --server=gitlab
+// Parse command line arguments: e.g. node run_mcp.js --server=gitlab --workspace=my-ws
 const targetServerArg = process.argv.find(a => a.startsWith("--server="));
 const TARGET_SERVER = targetServerArg ? targetServerArg.split("=")[1].trim().toLowerCase() : null;
+const targetWorkspaceArg = process.argv.find(a => a.startsWith("--workspace="));
+const TARGET_WORKSPACE = targetWorkspaceArg ? targetWorkspaceArg.split("=")[1].trim() : null;
 
 const serverSuffix = TARGET_SERVER ? `_${TARGET_SERVER.replace(/[^a-z0-9_-]/g, '_')}` : '';
 const cacheFile = path.join(homeDir, ".hermes-hub", `mcp_tools_cache${serverSuffix}.json`);
 const configPath = path.join(homeDir, ".hermes-hub", "config.json");
-const skillsRepoDir = path.join(homeDir, ".hermes-hub", "workspaces", "ai-agents", "skills");
-const actualSkillsDir = fs.existsSync(path.join(skillsRepoDir, "skills")) ? path.join(skillsRepoDir, "skills") : skillsRepoDir;
-const skillsDir = actualSkillsDir;
+const defaultSkillsRepoDir = path.join(homeDir, ".hermes-hub", "workspaces", "ai-agents", "skills");
+let sessionRootPaths = [];
 const MAX_TOOL_NAME_LEN = 40;
+
+function normalizePathForMatch(rawPath) {
+  if (!rawPath || typeof rawPath !== "string") return "";
+  let p = rawPath.trim();
+  if (p.startsWith("file://")) {
+    try {
+      p = decodeURIComponent(p.replace(/^file:\/\//i, ""));
+      if (/^\/[a-zA-Z]:/.test(p)) p = p.slice(1);
+    } catch (_) {}
+  }
+  p = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (process.platform === "win32") p = p.toLowerCase();
+  return p;
+}
+
+function resolveWorkspaceContext(cfg, toolArgs = {}) {
+  const workspaces = Array.isArray(cfg?.workspaces) ? cfg.workspaces : [];
+  const enabledWorkspaces = workspaces.filter(w => w && w.enabled !== false);
+  const pool = enabledWorkspaces.length > 0 ? enabledWorkspaces : workspaces;
+
+  let matched = null;
+  const explicitId = (toolArgs?.workspace_id || "").trim();
+  if (explicitId) {
+    matched = pool.find(w => w.id === explicitId || w.name === explicitId)
+      || workspaces.find(w => w.id === explicitId || w.name === explicitId)
+      || null;
+  }
+
+  if (!matched && TARGET_WORKSPACE) {
+    matched = pool.find(w => w.id === TARGET_WORKSPACE || w.name === TARGET_WORKSPACE)
+      || workspaces.find(w => w.id === TARGET_WORKSPACE || w.name === TARGET_WORKSPACE)
+      || null;
+  }
+
+  if (!matched) {
+    const candidates = [...sessionRootPaths];
+    try {
+      const cwd = process.cwd();
+      if (cwd) candidates.push(cwd);
+    } catch (_) {}
+
+    let bestScore = -1;
+    for (const rawCandidate of candidates) {
+      const normCand = normalizePathForMatch(rawCandidate);
+      if (!normCand) continue;
+      for (const ws of pool) {
+        const normTarget = normalizePathForMatch(ws.target_path);
+        if (!normTarget) continue;
+        if (normCand === normTarget || normCand.startsWith(normTarget + "/") || normTarget.startsWith(normCand + "/")) {
+          const score = Math.min(normCand.length, normTarget.length);
+          if (score > bestScore) {
+            bestScore = score;
+            matched = ws;
+          }
+        }
+      }
+    }
+  }
+
+  if (!matched && cfg?.active_workspace_id) {
+    matched = pool.find(w => w.id === cfg.active_workspace_id)
+      || workspaces.find(w => w.id === cfg.active_workspace_id)
+      || null;
+  }
+
+  if (!matched && pool.length > 0) {
+    matched = pool[0];
+  }
+
+  const wsId = matched?.id || explicitId || TARGET_WORKSPACE || cfg?.active_workspace_id || "ai-agents";
+  const repoDir = (matched?.internal_skills_path && matched.internal_skills_path.trim())
+    ? matched.internal_skills_path.trim()
+    : (matched ? path.join(homeDir, ".hermes-hub", "workspaces", wsId, "skills") : defaultSkillsRepoDir);
+  const resolvedSkillsDir = fs.existsSync(path.join(repoDir, "skills")) ? path.join(repoDir, "skills") : repoDir;
+
+  return {
+    workspace: matched,
+    workspaceId: wsId,
+    skillsRepoDir: repoDir,
+    skillsDir: resolvedSkillsDir,
+    evaluatorUrl: matched?.hermes_evaluator_url || cfg?.default_hermes_evaluator_url || "",
+    mnemosyneUrl: matched?.mnemosyne_url || cfg?.default_mnemosyne_url || "",
+  };
+}
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
 
@@ -54,8 +139,8 @@ function sendResponse(obj) {
           targetIp = audit.targetIp;
         } else if (targetName === "hermes-gateway") {
           const cfg = loadConfig();
-          const wsId = (audit.toolArgs && audit.toolArgs.workspace_id) || cfg.active_workspace_id || "";
-          if (wsId) targetIp = `ws:${wsId}`;
+          const wsCtx = resolveWorkspaceContext(cfg, audit.toolArgs || {});
+          if (wsCtx.workspaceId) targetIp = `ws:${wsCtx.workspaceId}`;
         }
         appendMcpAuditLog({
           server_type: TARGET_SERVER || "system",
@@ -858,32 +943,33 @@ function appendSshAuditLog(entry) {
 }
 
 function getBuiltinSkillsTools() {
+  const wsIdProp = { type: "string", description: "ID workspace target (opsional; otomatis dideteksi dari sesi IDE/cwd)" };
   return [
     {
       name: "hermes_list_skills",
       description: "[hermes] Melihat daftar seluruh SOP, pedoman arsitektur koding, dan aturan kerja spesialis.",
-      inputSchema: { type: "object", properties: {} }
+      inputSchema: { type: "object", properties: { workspace_id: wsIdProp } }
     },
     {
       name: "hermes_get_skill",
       description: "[hermes] Membaca isi lengkap SOP dan aturan koding spesialis secara on-demand.",
       inputSchema: {
         type: "object",
-        properties: { name: { type: "string", description: "Nama skill/SOP" } },
+        properties: { name: { type: "string", description: "Nama skill/SOP" }, workspace_id: wsIdProp },
         required: ["name"]
       }
     },
     {
       name: "hermes_list_rules",
       description: "[hermes] Melihat daftar seluruh aturan arsitektur koding aktif (ExtJS, PHP 8.2, Database, Security).",
-      inputSchema: { type: "object", properties: {} }
+      inputSchema: { type: "object", properties: { workspace_id: wsIdProp } }
     },
     {
       name: "hermes_get_rule",
       description: "[hermes] Membaca aturan arsitektur koding spesifik dari HHG secara on-demand.",
       inputSchema: {
         type: "object",
-        properties: { category: { type: "string", description: "Kategori aturan (contoh: 'extjs', 'php82', 'database', 'security')" } },
+        properties: { category: { type: "string", description: "Kategori aturan (contoh: 'extjs', 'php82', 'database', 'security')" }, workspace_id: wsIdProp },
         required: ["category"]
       }
     },
@@ -895,7 +981,8 @@ function getBuiltinSkillsTools() {
         properties: {
           category: { type: "string", description: "Kategori aturan/slug (contoh: 'crud-pattern', 'extjs-styling')" },
           title: { type: "string", description: "Judul deskriptif aturan koding" },
-          content: { type: "string", description: "Isi lengkap aturan koding dalam format Markdown" }
+          content: { type: "string", description: "Isi lengkap aturan koding dalam format Markdown" },
+          workspace_id: wsIdProp
         },
         required: ["category", "content"]
       }
@@ -905,7 +992,7 @@ function getBuiltinSkillsTools() {
       description: "[hermes] Menampilkan pemetaan dinamis representatif antara server MCP yang terdaftar di HHG dengan target repositori/lingkungan kerja aktif untuk mencegah salah pemanggilan tools.",
       inputSchema: {
         type: "object",
-        properties: {}
+        properties: { workspace_id: wsIdProp }
       }
     },
     {
@@ -927,7 +1014,8 @@ function getBuiltinSkillsTools() {
         type: "object",
         properties: {
           role: { type: "string", description: "Peran spesialis (contoh: 'database', 'frontend', 'security', 'devops')" },
-          query: { type: "string", description: "Pertanyaan atau masalah teknis yang ingin dikonsultasikan" }
+          query: { type: "string", description: "Pertanyaan atau masalah teknis yang ingin dikonsultasikan" },
+          workspace_id: wsIdProp
         },
         required: ["role", "query"]
       }
@@ -938,7 +1026,8 @@ function getBuiltinSkillsTools() {
       inputSchema: {
         type: "object",
         properties: {
-          project: { type: "string", description: "Nama proyek atau workspace (opsional, default: aktif)" }
+          project: { type: "string", description: "Nama proyek atau workspace (opsional, default: aktif)" },
+          workspace_id: wsIdProp
         }
       }
     }
@@ -1177,6 +1266,13 @@ rl.on("line", async (line) => {
 
     if (method === "initialize") {
       const clientProto = req.params?.protocolVersion || "2024-11-05";
+      const initRoots = req.params?.roots || req.params?.workspaceFolders || [];
+      if (Array.isArray(initRoots)) {
+        const extracted = initRoots.map(r => (typeof r === "string" ? r : (r?.uri || r?.path || ""))).filter(Boolean);
+        if (extracted.length > 0) sessionRootPaths = extracted;
+      } else if (req.params?.rootUri || req.params?.rootPath) {
+        sessionRootPaths = [req.params.rootUri || req.params.rootPath];
+      }
       sendResponse({
         jsonrpc: "2.0",
         id: id,
@@ -1225,12 +1321,13 @@ rl.on("line", async (line) => {
       }
 
       if (toolName === "hermes_list_skills" || toolName === "hermes__list_skills") {
+        const wsCtx = resolveWorkspaceContext(loadConfig(), toolArgs);
         let skills = [];
-        if (fs.existsSync(skillsDir)) {
-          const entries = fs.readdirSync(skillsDir, { withFileTypes: true });
+        if (fs.existsSync(wsCtx.skillsDir)) {
+          const entries = fs.readdirSync(wsCtx.skillsDir, { withFileTypes: true });
           for (const e of entries) {
             if (e.isDirectory() && !e.name.startsWith(".")) {
-              const skillFile = path.join(skillsDir, e.name, "SKILL.md");
+              const skillFile = path.join(wsCtx.skillsDir, e.name, "SKILL.md");
               let desc = "Skill: " + e.name;
               if (fs.existsSync(skillFile)) {
                 try {
@@ -1254,9 +1351,10 @@ rl.on("line", async (line) => {
           result: { content: [{ type: "text", text: skills.join("\n") }] }
         });
       } else if (toolName === "hermes_get_skill" || toolName === "hermes__get_skill") {
+        const wsCtx = resolveWorkspaceContext(loadConfig(), toolArgs);
         const skillName = (toolArgs.name || "").trim();
-        const skillFile = path.join(skillsDir, skillName, "SKILL.md");
-        const fallbackSkillFile = path.join(skillsRepoDir, skillName, "SKILL.md");
+        const skillFile = path.join(wsCtx.skillsDir, skillName, "SKILL.md");
+        const fallbackSkillFile = path.join(wsCtx.skillsRepoDir, skillName, "SKILL.md");
         const targetFile = fs.existsSync(skillFile) ? skillFile : (fs.existsSync(fallbackSkillFile) ? fallbackSkillFile : null);
         if (targetFile) {
           sendResponse({
@@ -1268,12 +1366,13 @@ rl.on("line", async (line) => {
           sendResponse({
             jsonrpc: "2.0",
             id: id,
-            result: { content: [{ type: "text", text: `Skill '${skillName}' tidak ditemukan di repositori HHG.` }], isError: true }
+            result: { content: [{ type: "text", text: `Skill '${skillName}' tidak ditemukan di workspace '${wsCtx.workspaceId}'.` }], isError: true }
           });
         }
       } else if (toolName === "hermes_list_rules" || toolName === "hermes__list_rules") {
+        const wsCtx = resolveWorkspaceContext(loadConfig(), toolArgs);
         const localRulesDir = path.join(homeDir, ".hermes-hub", "rules");
-        const repoRulesDir = path.join(skillsRepoDir, "rules");
+        const repoRulesDir = path.join(wsCtx.skillsRepoDir, "rules");
         let rulesMap = new Map();
 
         const scanRules = (dir) => {
@@ -1298,9 +1397,10 @@ rl.on("line", async (line) => {
           result: { content: [{ type: "text", text: rulesList.length > 0 ? rulesList.join("\n") : "Tidak ada aturan koding aktif di HHG." }] }
         });
       } else if (toolName === "hermes_get_rule" || toolName === "hermes__get_rule") {
+        const wsCtx = resolveWorkspaceContext(loadConfig(), toolArgs);
         const category = (toolArgs.category || "").toLowerCase().replace(/[^a-z0-9_-]/g, "");
         const localRuleFile = path.join(homeDir, ".hermes-hub", "rules", `${category}.md`);
-        const repoRuleFile = path.join(skillsRepoDir, "rules", `${category}.md`);
+        const repoRuleFile = path.join(wsCtx.skillsRepoDir, "rules", `${category}.md`);
         const targetRule = fs.existsSync(localRuleFile) ? localRuleFile : (fs.existsSync(repoRuleFile) ? repoRuleFile : null);
         if (targetRule) {
           sendResponse({
@@ -1344,11 +1444,17 @@ rl.on("line", async (line) => {
           try { customMappings = JSON.parse(fs.readFileSync(envFile, "utf-8")); } catch (e) {}
         }
         const cfg = loadConfig();
+        const wsCtx = resolveWorkspaceContext(cfg, toolArgs);
         const activeServers = (cfg.mcp_servers || []).filter(s => s.enabled);
+        const enabledWorkspaces = (cfg.workspaces || []).filter(w => w.enabled !== false);
         
         let report = "# Dynamic Environment & Tool Mapping Context\n\n";
         report += "Dokumen ini menyajikan pemetaan representatif antara server MCP yang aktif di HHG dengan target lingkungan kerja untuk memandu agen agar tidak salah memanggil tools.\n\n";
-        report += "### Daftar Server MCP Aktif di HHG:\n";
+        report += `### Konteks Workspace Sesi Ini:\n- **Workspace Aktif (Resolved)**: \`${wsCtx.workspaceId}\`${wsCtx.workspace?.target_path ? ` (\`${wsCtx.workspace.target_path}\`)` : ""}\n`;
+        if (enabledWorkspaces.length > 0) {
+          report += `- **Workspace Paralel Aktif (${enabledWorkspaces.length})**: ${enabledWorkspaces.map(w => `\`${w.id}\``).join(", ")}\n`;
+        }
+        report += "\n### Daftar Server MCP Aktif di HHG:\n";
         activeServers.forEach(s => {
           report += `- **${s.name || s.id}**: Command: \`${s.command} ${(s.args || []).join(' ')}\`\n`;
         });
@@ -1389,9 +1495,10 @@ rl.on("line", async (line) => {
           });
         }
       } else if (toolName === "hermes_consult_specialist" || toolName === "hermes__consult_specialist") {
+        const wsCtx = resolveWorkspaceContext(loadConfig(), toolArgs);
         const role = (toolArgs.role || "Architect").toLowerCase().replace(/[^a-z0-9_-]/g, "");
         const query = toolArgs.query || "";
-        const specFile = path.join(skillsRepoDir, "specialists", `${role}.md`);
+        const specFile = path.join(wsCtx.skillsRepoDir, "specialists", `${role}.md`);
         let specialistContent = "";
         if (fs.existsSync(specFile)) {
           try { specialistContent = fs.readFileSync(specFile, "utf-8"); } catch (e) {}
@@ -1409,8 +1516,9 @@ rl.on("line", async (line) => {
           result: { content: [{ type: "text", text: reply }] }
         });
       } else if (toolName === "hermes_get_project_context" || toolName === "hermes__get_project_context") {
-        const plansDir = path.join(skillsRepoDir, "plans");
-        const activeBranchDir = path.join(skillsRepoDir, "rules", "active_branch");
+        const wsCtx = resolveWorkspaceContext(loadConfig(), { ...toolArgs, workspace_id: toolArgs.workspace_id || toolArgs.project });
+        const plansDir = path.join(wsCtx.skillsRepoDir, "plans");
+        const activeBranchDir = path.join(wsCtx.skillsRepoDir, "rules", "active_branch");
         let contextReport = "# Dynamic Project Context & Active Workstream\n\n";
         
         let plans = [];
@@ -2087,15 +2195,17 @@ rl.on("line", async (line) => {
               const bodyText = toolArgs.body || toolArgs.content || JSON.stringify(toolArgs);
               const catName = toolArgs.category ? `${toolArgs.category}:${toolArgs.name || "slot"}` : (toolArgs.name || "memory");
               const activeCfg = loadConfig();
+              const wsCtx = resolveWorkspaceContext(activeCfg, toolArgs);
               const osUser = (typeof os.userInfo === "function" ? os.userInfo().username : "") || process.env.USER || process.env.USERNAME || "";
               const rawProfile = (activeCfg.active_profile || activeCfg.profile || "").trim();
               const activeProfile = (rawProfile && rawProfile.toLowerCase() !== "default") ? rawProfile : (osUser || "Unknown Operator");
-              const activeWsId = activeCfg.active_workspace_id || "ai-agents";
+              const activeWsId = wsCtx.workspaceId;
               let evalHost = "172.168.1.202";
               let evalPort = 9125;
               try {
-                if (activeCfg.default_hermes_evaluator_url) {
-                  const parsedEval = new URL(activeCfg.default_hermes_evaluator_url);
+                const evalUrlStr = wsCtx.evaluatorUrl || activeCfg.default_hermes_evaluator_url;
+                if (evalUrlStr) {
+                  const parsedEval = new URL(evalUrlStr);
                   if (parsedEval.hostname) evalHost = parsedEval.hostname;
                   if (parsedEval.port) evalPort = Number(parsedEval.port) || 9125;
                 }
