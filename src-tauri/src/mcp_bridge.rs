@@ -434,27 +434,49 @@ pub async fn handle_mcp_call(request: JsonRpcRequest, skills_dir: &PathBuf) -> J
                     }
                 }
                 "hermes_get_rule" => {
-                    let category = arguments.get("category").and_then(|s| s.as_str()).unwrap_or("");
-                    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-                    let rules_dir = home.join(".hermes-hub").join("rules");
-                    let rule_file = rules_dir.join(format!("{}.md", category));
+                    let raw_cat = arguments.get("category")
+                        .or_else(|| arguments.get("name"))
+                        .or_else(|| arguments.get("rule"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("");
+                    let category: String = raw_cat
+                        .to_lowercase()
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                        .collect();
 
-                    let content = if rule_file.exists() {
-                        fs::read_to_string(&rule_file).unwrap_or_else(|_| format!("Gagal membaca aturan {}", category))
+                    if category.is_empty() {
+                        JsonRpcResponse {
+                            jsonrpc: "2.0".to_string(),
+                            id: request.id,
+                            result: None,
+                            error: Some(serde_json::to_value(JsonRpcError {
+                                code: -32602,
+                                message: "Parameter 'category' wajib diisi.".to_string(),
+                            }).unwrap_or_default()),
+                        }
                     } else {
-                        format!("Aturan '{}' belum didefinisikan di HHG rules repository.", category)
-                    };
+                        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+                        let rules_dir = home.join(".hermes-hub").join("rules");
+                        let rule_file = rules_dir.join(format!("{}.md", category));
 
-                    JsonRpcResponse {
-                        jsonrpc: "2.0".to_string(),
-                        id: request.id,
-                        result: Some(serde_json::json!({
-                            "content": [{
-                                "type": "text",
-                                "text": content
-                            }]
-                        })),
-                        error: None,
+                        let content = if rule_file.exists() {
+                            fs::read_to_string(&rule_file).unwrap_or_else(|_| format!("Gagal membaca aturan {}", category))
+                        } else {
+                            format!("Aturan '{}' belum didefinisikan di HHG rules repository.", category)
+                        };
+
+                        JsonRpcResponse {
+                            jsonrpc: "2.0".to_string(),
+                            id: request.id,
+                            result: Some(serde_json::json!({
+                                "content": [{
+                                    "type": "text",
+                                    "text": content
+                                }]
+                            })),
+                            error: None,
+                        }
                     }
                 }
                 "hermes_list_rules" => {
@@ -465,7 +487,10 @@ pub async fn handle_mcp_call(request: JsonRpcRequest, skills_dir: &PathBuf) -> J
                         for e in entries.flatten() {
                             if let Some(n) = e.file_name().to_str() {
                                 if n.ends_with(".md") {
-                                    list.push(n.trim_end_matches(".md").to_string());
+                                    let cat = n.trim_end_matches(".md").trim();
+                                    if !cat.is_empty() {
+                                        list.push(cat.to_string());
+                                    }
                                 }
                             }
                         }
@@ -484,11 +509,19 @@ pub async fn handle_mcp_call(request: JsonRpcRequest, skills_dir: &PathBuf) -> J
                     }
                 }
                 "hermes_save_rule" => {
-                    let category = arguments.get("category").and_then(|s| s.as_str()).unwrap_or("");
+                    let raw_cat = arguments.get("category")
+                        .or_else(|| arguments.get("name"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("");
+                    let category: String = raw_cat
+                        .to_lowercase()
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                        .collect();
                     let title = arguments.get("title").and_then(|s| s.as_str()).unwrap_or("");
                     let content = arguments.get("content").and_then(|s| s.as_str()).unwrap_or("");
 
-                    if category.is_empty() || content.is_empty() {
+                    if category.is_empty() || content.trim().is_empty() {
                         JsonRpcResponse {
                             jsonrpc: "2.0".to_string(),
                             id: request.id,

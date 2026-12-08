@@ -68,8 +68,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SKIP_DEPS_CHECK: "true"
         with:
-          tagName: v0.8.85
-          releaseName: "Hermes Hub Gateway v0.8.85"
-          releaseBody: "Release v0.8.85: Fix Workspace Skill List & Viewer Refresh on Workspace Switch."
+          tagName: v0.8.86
+          releaseName: "Hermes Hub Gateway v0.8.86"
+          releaseBody: "Release v0.8.86: Fix hermes_get_rule empty-category bug, READONLY SSH false-positives, and add persistent MCP subprocess pool."
           releaseDraft: false
           prerelease: false

@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.85';
+export const APP_VERSION = 'v0.8.86';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,31 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.86',
+      date: '08 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.86 (Rule Lookup Guard, READONLY SSH Precision & Persistent MCP Pool)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Memperbaiki bug lookup rule kosong pada hermes_get_rule, menghilangkan false-positive pada policy SSH READONLY, dan menghadirkan persistent stdio subprocess pool agar downstream MCP berbasis npx/uvx bebas timeout.',
+      features: [
+        'Persistent Stdio Subprocess Pool (run_mcp.js): Menjaga worker MCP downstream (seperti gitlabjsk) tetap hangat selama 5 menit idle TTL dengan JSON-RPC ID multiplexer dan auto-cleanup saat keluar.',
+        'Rule Lookup Fallback & Empty-Category Guard: Mendukung parameter category/name/rule dan memblokir pembuatan atau pembacaan file .md tanpa nama kategori.'
+      ],
+      fixes: [
+        'Memperbaiki hermes_get_rule / hermes_list_rules (JS & Rust) agar tidak lagi mengembalikan file .md kosong atau salah rule.',
+        'Menghilangkan false-positive blocker pada remote-ssh mode READONLY untuk operator > di dalam literal string (seperti python3 -c "=>") dan argumen open(..., "r") non-write.'
+      ],
+      architecture: [
+        'Pooled Stdio JSON-RPC Multiplexing & Quote-Aware SSH Guard'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.85',
       date: '04 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.85 (Dynamic Skill List & Viewer Refresh on Workspace Switch)',
-      type: 'HOTFIX',
-      status: 'LATEST',
+      type: 'PATCH',
+      status: 'STABLE',
       highlights: 'Perbaikan sinkronisasi daftar SOP & Skills serta viewer SKILL.md agar langsung memuat ulang data workspace yang baru dipilih.',
       features: [
         'Dynamic Workspace Skill Loader: Memanggil get_skills_hierarchy secara otomatis saat berpindah workspace maupun setelah Sync Rules Now.',

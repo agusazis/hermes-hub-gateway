@@ -170,17 +170,180 @@ function loadConfig() {
   return { mcp_servers: [] };
 }
 
-function callSubprocessRpc(command, args, env, rpcReq, timeoutMs = 25000) {
-  return new Promise((resolve) => {
-    let child;
+const subprocessPool = new Map();
+const SUBPROCESS_IDLE_TTL_MS = 5 * 60 * 1000;
+
+function getSubprocessPoolKey(command, args, env) {
+  const sortedEnv = env && typeof env === "object"
+    ? Object.keys(env).sort().reduce((acc, k) => { acc[k] = env[k]; return acc; }, {})
+    : {};
+  const payload = JSON.stringify({
+    command: String(command || ""),
+    args: Array.isArray(args) ? args : [],
+    env: sortedEnv
+  });
+  return crypto.createHash("sha256").update(payload).digest("hex");
+}
+
+function evictPooledWorker(key, worker, reason) {
+  if (!worker || worker.closed) return;
+  worker.closed = true;
+  if (worker.idleTimer) {
+    clearTimeout(worker.idleTimer);
+    worker.idleTimer = null;
+  }
+  if (subprocessPool.get(key) === worker) {
+    subprocessPool.delete(key);
+  }
+  if (worker.rlOut) {
+    try { worker.rlOut.close(); } catch (_) {}
+  }
+  if (worker.child) {
+    try { worker.child.kill(); } catch (_) {}
+  }
+  const errMsg = reason || "Subprocess closed unexpectedly";
+  for (const [, entry] of worker.pending.entries()) {
+    clearTimeout(entry.timer);
+    entry.resolve({
+      jsonrpc: "2.0",
+      id: entry.origId,
+      error: { code: -32603, message: errMsg }
+    });
+  }
+  worker.pending.clear();
+}
+
+function resetWorkerIdleTimer(key, worker) {
+  if (worker.idleTimer) clearTimeout(worker.idleTimer);
+  worker.idleTimer = setTimeout(() => {
+    evictPooledWorker(key, worker, "Subprocess idle TTL expired");
+  }, SUBPROCESS_IDLE_TTL_MS);
+  if (typeof worker.idleTimer.unref === "function") {
+    worker.idleTimer.unref();
+  }
+}
+
+process.on("exit", () => {
+  for (const [key, worker] of subprocessPool.entries()) {
+    evictPooledWorker(key, worker, "Gateway exiting");
+  }
+});
+
+function getOrCreatePooledWorker(command, args, env) {
+  const key = getSubprocessPoolKey(command, args, env);
+  const existing = subprocessPool.get(key);
+  if (existing && !existing.closed && existing.child && !existing.child.killed) {
+    resetWorkerIdleTimer(key, existing);
+    return { key, worker: existing };
+  }
+
+  const mergedEnv = { ...process.env, ...(env || {}) };
+  const child = spawn(command, args || [], {
+    env: mergedEnv,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    shell: command.toLowerCase().endsWith(".exe") ? false : true
+  });
+
+  const worker = {
+    key,
+    child,
+    rlOut: readline.createInterface({ input: child.stdout, terminal: false }),
+    pending: new Map(),
+    nextId: 1,
+    initDone: false,
+    closed: false,
+    stderrTail: "",
+    idleTimer: null,
+    initPromise: null
+  };
+
+  if (child.stderr) {
+    child.stderr.on("data", (chunk) => {
+      worker.stderrTail = (worker.stderrTail + chunk.toString("utf8")).slice(-1024);
+    });
+  }
+
+  let resolveInit;
+  let rejectInit;
+  worker.initPromise = new Promise((res, rej) => {
+    resolveInit = res;
+    rejectInit = rej;
+  });
+  worker.initPromise.catch(() => {});
+
+  worker.rlOut.on("line", (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let resp;
     try {
-      const mergedEnv = { ...process.env, ...(env || {}) };
-      child = spawn(command, args || [], {
-        env: mergedEnv,
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: true,
-        shell: command.toLowerCase().endsWith(".exe") ? false : true
-      });
+      resp = JSON.parse(trimmed);
+    } catch (_) {
+      return;
+    }
+
+    if (!worker.initDone && resp.id === 0) {
+      if (resp.error) {
+        const errText = resp.error.message || JSON.stringify(resp.error);
+        rejectInit(new Error(errText));
+        evictPooledWorker(key, worker, `MCP initialize failed: ${errText}`);
+        return;
+      }
+      worker.initDone = true;
+      try {
+        child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+      } catch (_) {}
+      resolveInit();
+      return;
+    }
+
+    if (resp.id !== undefined && resp.id !== null && worker.pending.has(resp.id)) {
+      const entry = worker.pending.get(resp.id);
+      worker.pending.delete(resp.id);
+      clearTimeout(entry.timer);
+      resetWorkerIdleTimer(key, worker);
+      entry.resolve({ ...resp, id: entry.origId });
+    }
+  });
+
+  child.on("error", (err) => {
+    const tail = worker.stderrTail.trim();
+    const detail = tail ? `${err.message} | stderr: ${tail}` : err.message;
+    if (!worker.initDone) rejectInit(new Error(detail));
+    evictPooledWorker(key, worker, `Subprocess error: ${detail}`);
+  });
+
+  child.on("close", (code, signal) => {
+    const tail = worker.stderrTail.trim();
+    const detail = `Subprocess exited early (code=${code}, signal=${signal || "none"})${tail ? ` | stderr: ${tail}` : ""}`;
+    if (!worker.initDone) rejectInit(new Error(detail));
+    evictPooledWorker(key, worker, detail);
+  });
+
+  subprocessPool.set(key, worker);
+  resetWorkerIdleTimer(key, worker);
+
+  try {
+    child.stdin.write(JSON.stringify({
+      jsonrpc: "2.0",
+      id: 0,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hhg-aggregator", version: "0.8.86" } }
+    }) + "\n");
+  } catch (err) {
+    rejectInit(err);
+    evictPooledWorker(key, worker, `Failed to write initialize: ${err.message}`);
+  }
+
+  return { key, worker };
+}
+
+function callSubprocessRpc(command, args, env, rpcReq, timeoutMs = 45000) {
+  return new Promise((resolve) => {
+    let key;
+    let worker;
+    try {
+      ({ key, worker } = getOrCreatePooledWorker(command, args, env));
     } catch (err) {
       return resolve({
         jsonrpc: "2.0",
@@ -189,40 +352,59 @@ function callSubprocessRpc(command, args, env, rpcReq, timeoutMs = 25000) {
       });
     }
 
-    let initDone = false;
-    let rlOut = readline.createInterface({ input: child.stdout, terminal: false });
-
-    child.stdin.write(JSON.stringify({
-      jsonrpc: "2.0",
-      id: 9999,
-      method: "initialize",
-      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hhg-aggregator", version: "0.8.2" } }
-    }) + "\n");
-
-    rlOut.on("line", (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      try {
-        const resp = JSON.parse(trimmed);
-        if (!initDone && resp.id === 9999) {
-          initDone = true;
-          child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
-          child.stdin.write(JSON.stringify(rpcReq) + "\n");
-        } else if (resp.id === rpcReq.id) {
-          try { child.kill(); } catch (e) {}
-          resolve(resp);
-        }
-      } catch (e) {}
-    });
-
-    child.on("error", (err) => {
-      resolve({ jsonrpc: "2.0", id: rpcReq.id, error: { code: -32603, message: err.message } });
-    });
-
-    setTimeout(() => {
-      try { child.kill(); } catch (e) {}
-      resolve({ jsonrpc: "2.0", id: rpcReq.id, error: { code: -32603, message: `Subprocess timeout after ${timeoutMs}ms` } });
+    let settled = false;
+    const internalId = worker.nextId++;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      worker.pending.delete(internalId);
+      if (!worker.initDone) {
+        evictPooledWorker(key, worker, `Subprocess timeout during initialize after ${timeoutMs}ms`);
+      }
+      resolve({
+        jsonrpc: "2.0",
+        id: rpcReq.id,
+        error: { code: -32603, message: `Subprocess timeout after ${timeoutMs}ms` }
+      });
     }, timeoutMs);
+
+    worker.pending.set(internalId, {
+      origId: rpcReq.id,
+      timer,
+      resolve: (resp) => {
+        if (settled) return;
+        settled = true;
+        resolve(resp);
+      }
+    });
+
+    worker.initPromise.then(() => {
+      if (settled || worker.closed) return;
+      try {
+        resetWorkerIdleTimer(key, worker);
+        worker.child.stdin.write(JSON.stringify({ ...rpcReq, id: internalId }) + "\n");
+      } catch (err) {
+        if (settled) return;
+        settled = true;
+        worker.pending.delete(internalId);
+        clearTimeout(timer);
+        resolve({
+          jsonrpc: "2.0",
+          id: rpcReq.id,
+          error: { code: -32603, message: `Failed to write RPC request: ${err.message}` }
+        });
+      }
+    }).catch((err) => {
+      if (settled) return;
+      settled = true;
+      worker.pending.delete(internalId);
+      clearTimeout(timer);
+      resolve({
+        jsonrpc: "2.0",
+        id: rpcReq.id,
+        error: { code: -32603, message: err.message || "Subprocess initialize failed" }
+      });
+    });
   });
 }
 
@@ -1377,9 +1559,10 @@ rl.on("line", async (line) => {
 
         const scanRules = (dir) => {
           if (!fs.existsSync(dir)) return;
-          const files = fs.readdirSync(dir).filter(f => f.endsWith(".md") && !f.toLowerCase().includes("readme"));
+          const files = fs.readdirSync(dir).filter(f => f.toLowerCase().endsWith(".md") && !f.toLowerCase().includes("readme"));
           for (const f of files) {
-            const cat = f.replace(".md", "");
+            const cat = f.replace(/\.md$/i, "").trim();
+            if (!cat) continue;
             try {
               const firstLine = fs.readFileSync(path.join(dir, f), "utf-8").split("\n")[0].replace(/^#+\s*/, "").trim();
               rulesMap.set(cat, `- **${cat}**: ${firstLine || cat}`);
@@ -1398,44 +1581,62 @@ rl.on("line", async (line) => {
         });
       } else if (toolName === "hermes_get_rule" || toolName === "hermes__get_rule") {
         const wsCtx = resolveWorkspaceContext(loadConfig(), toolArgs);
-        const category = (toolArgs.category || "").toLowerCase().replace(/[^a-z0-9_-]/g, "");
-        const localRuleFile = path.join(homeDir, ".hermes-hub", "rules", `${category}.md`);
-        const repoRuleFile = path.join(wsCtx.skillsRepoDir, "rules", `${category}.md`);
-        const targetRule = fs.existsSync(localRuleFile) ? localRuleFile : (fs.existsSync(repoRuleFile) ? repoRuleFile : null);
-        if (targetRule) {
+        const rawCat = toolArgs.category || toolArgs.name || toolArgs.rule || "";
+        const category = String(rawCat).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+        if (!category) {
           sendResponse({
             jsonrpc: "2.0",
             id: id,
-            result: { content: [{ type: "text", text: fs.readFileSync(targetRule, "utf-8") }] }
+            result: { content: [{ type: "text", text: "Parameter 'category' wajib diisi (contoh: 'simgos2_plugins_architecture')." }], isError: true }
           });
         } else {
-          sendResponse({
-            jsonrpc: "2.0",
-            id: id,
-            result: { content: [{ type: "text", text: `Aturan untuk kategori '${category}' belum terdaftar di HHG.` }], isError: true }
-          });
+          const localRuleFile = path.join(homeDir, ".hermes-hub", "rules", `${category}.md`);
+          const repoRuleFile = path.join(wsCtx.skillsRepoDir, "rules", `${category}.md`);
+          const targetRule = fs.existsSync(localRuleFile) ? localRuleFile : (fs.existsSync(repoRuleFile) ? repoRuleFile : null);
+          if (targetRule) {
+            sendResponse({
+              jsonrpc: "2.0",
+              id: id,
+              result: { content: [{ type: "text", text: fs.readFileSync(targetRule, "utf-8") }] }
+            });
+          } else {
+            sendResponse({
+              jsonrpc: "2.0",
+              id: id,
+              result: { content: [{ type: "text", text: `Aturan untuk kategori '${category}' belum terdaftar di HHG.` }], isError: true }
+            });
+          }
         }
       } else if (toolName === "hermes_save_rule" || toolName === "hermes__save_rule") {
-        const category = (toolArgs.category || "").toLowerCase().replace(/[^a-z0-9_-]/g, "");
+        const rawCat = toolArgs.category || toolArgs.name || "";
+        const category = String(rawCat).toLowerCase().replace(/[^a-z0-9_-]/g, "");
         const content = toolArgs.content || "";
         const title = toolArgs.title || category;
         const rulesDir = path.join(homeDir, ".hermes-hub", "rules");
-        try {
-          if (!fs.existsSync(rulesDir)) fs.mkdirSync(rulesDir, { recursive: true });
-          const ruleFile = path.join(rulesDir, `${category}.md`);
-          const fullContent = `# ${title}\n\n${content}`;
-          fs.writeFileSync(ruleFile, fullContent, "utf-8");
+        if (!category || !String(content).trim()) {
           sendResponse({
             jsonrpc: "2.0",
             id: id,
-            result: { content: [{ type: "text", text: `Berhasil menyimpan aturan koding '${category}' ke repository HHG.` }] }
+            result: { content: [{ type: "text", text: "Parameter 'category' dan 'content' wajib diisi." }], isError: true }
           });
-        } catch (e) {
-          sendResponse({
-            jsonrpc: "2.0",
-            id: id,
-            result: { content: [{ type: "text", text: `Gagal menyimpan aturan: ${e.message}` }], isError: true }
-          });
+        } else {
+          try {
+            if (!fs.existsSync(rulesDir)) fs.mkdirSync(rulesDir, { recursive: true });
+            const ruleFile = path.join(rulesDir, `${category}.md`);
+            const fullContent = `# ${title}\n\n${content}`;
+            fs.writeFileSync(ruleFile, fullContent, "utf-8");
+            sendResponse({
+              jsonrpc: "2.0",
+              id: id,
+              result: { content: [{ type: "text", text: `Berhasil menyimpan aturan koding '${category}' ke repository HHG.` }] }
+            });
+          } catch (e) {
+            sendResponse({
+              jsonrpc: "2.0",
+              id: id,
+              result: { content: [{ type: "text", text: `Gagal menyimpan aturan: ${e.message}` }], isError: true }
+            });
+          }
         }
       } else if (toolName === "hermes_get_environment" || toolName === "hermes__get_environment") {
         const envFile = path.join(homeDir, ".hermes-hub", "environment_mapping.json");
@@ -1789,7 +1990,35 @@ rl.on("line", async (line) => {
           let isForbidden = false;
           let forbiddenReason = "";
 
+          const stripQuotedStrings = (str) => {
+            let out = "";
+            let quote = null;
+            for (let i = 0; i < str.length; i++) {
+              const ch = str[i];
+              if (quote) {
+                if (ch === "\\" && quote === "\"" && i + 1 < str.length) {
+                  i++;
+                  continue;
+                }
+                if (ch === quote) {
+                  out += quote;
+                  quote = null;
+                }
+              } else if (ch === "'" || ch === "\"") {
+                quote = ch;
+                out += ch;
+              } else {
+                out += ch;
+              }
+            }
+            return out;
+          };
+
           if (!isElevated) {
+            const hasSubshell = /\b(bash|sh|zsh|dash)\b/i.test(cmd);
+            const cmdForRedirCheck = hasSubshell ? cmd : stripQuotedStrings(cmd);
+            const inlineWritePattern = /\bopen\s*\([^)]*(?:(?:,\s*|\bmode\s*=\s*)['"][rwxabtU+]*[wax+][rwxabtU+]*['"]|,\s*['"]\s*>)|\b(?:write|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|write_text|write_bytes|unlink|remove|rmdir|chmod|copy|copy2|copyfile)\b/i;
+
             // 1. Privileged / Escalation tokens
             if (/\bsudo\b/i.test(cmd)) {
               isForbidden = true;
@@ -1811,12 +2040,12 @@ rl.on("line", async (line) => {
               forbiddenReason = "in-place editing berkas (sed -i / perl -i)";
             }
             // 5. Output redirection writing to files (> or >>)
-            else if (/(?:[12&]?>{1,2}|>[&12])/.test(cmd)) {
+            else if (/(?:[12&]?>{1,2}|>[&12])/.test(cmdForRedirCheck)) {
               isForbidden = true;
               forbiddenReason = "redirection output penulisan berkas (> atau >>)";
             }
             // 6. Script interpreter inline write patterns (python, perl, node, bash)
-            else if (/\b(python|python3|node|perl|ruby|bash|sh)\b/i.test(cmd) && /\b(open\s*\(.*['"].*[wa\+]|write|unlink|remove|rmdir|chmod|copy|copy2|copyfile)\b/i.test(cmd)) {
+            else if (/\b(python|python3|node|perl|ruby|bash|sh)\b/i.test(cmd) && inlineWritePattern.test(cmd)) {
               isForbidden = true;
               forbiddenReason = "skrip inline yang melakukan penulisan berkas";
             }
@@ -2134,7 +2363,7 @@ rl.on("line", async (line) => {
             const targetUrl = targetServer.serverUrl || targetServer.url;
             subResp = await callHttpJsonRpc(targetUrl, downstreamReq, 25000);
           } else {
-            subResp = await callSubprocessRpc(targetServer.command, targetServer.args, targetServer.env, downstreamReq, 25000);
+            subResp = await callSubprocessRpc(targetServer.command, targetServer.args, targetServer.env, downstreamReq, 45000);
           }
           sendResponse(subResp);
 
