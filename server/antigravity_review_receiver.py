@@ -68,13 +68,218 @@ CONFIG = load_hermes_config()
 MODEL_CFG = CONFIG.get("model", {})
 LLM_BASE_URL = MODEL_CFG.get("base_url", "http://172.168.1.202:20130/v1")
 LLM_API_KEY = MODEL_CFG.get("api_key", "")
-LLM_MODEL = MODEL_CFG.get("default", "agus-stack")
+LLM_MODEL = CONFIG.get("auxiliary", {}).get("background_review", {}).get("model") or MODEL_CFG.get("default", "agus-hermes-brain")
 
-GITLAB_TOKEN = CONFIG.get("mcp_servers", {}).get("gitlab", {}).get("env", {}).get("GITLAB_PERSONAL_ACCESS_TOKEN", "")
+def _resolve_gitlab_token(cfg):
+    servers = cfg.get("mcp_servers", {}) or {}
+    if isinstance(servers, dict):
+        tok = (servers.get("gitlab") or {}).get("env", {}).get("GITLAB_PERSONAL_ACCESS_TOKEN", "")
+        if tok:
+            return tok
+        for name, srv in servers.items():
+            if "gitlab" in str(name).lower() and isinstance(srv, dict):
+                tok = (srv.get("env") or {}).get("GITLAB_PERSONAL_ACCESS_TOKEN", "")
+                if tok:
+                    return tok
+    return os.environ.get("GITLAB_PERSONAL_ACCESS_TOKEN", "")
+
+GITLAB_TOKEN = _resolve_gitlab_token(CONFIG)
 GITLAB_URL = "http://172.168.1.33"
 GITLAB_PROJECT_ID = 84
 GITLAB_BRANCH = "main"
 MNEMOSYNE_URL = "http://127.0.0.1:8080/sse"
+
+_SKILLS_CATALOG_CACHE = {}
+_SKILLS_CATALOG_TTL = 900  # 15 minutes
+
+
+class GitRepoClient:
+    """Multi-provider Git repository client supporting GitLab and GitHub."""
+
+    def __init__(self, provider: str, base_url: str, project_id: str, repo_url: str, branch: str, token: str):
+        self.provider = (provider or "gitlab").lower()
+        self.base_url = (base_url or "").rstrip("/")
+        self.project_id = str(project_id or "")
+        self.repo_url = repo_url or ""
+        self.branch = branch or "main"
+        self.token = token or ""
+
+    @classmethod
+    def from_git_target(cls, git_target: dict | None = None) -> "GitRepoClient":
+        if isinstance(git_target, dict) and (git_target.get("provider") or git_target.get("repo_url")):
+            repo_url = git_target.get("repo_url") or ""
+            base_url = (git_target.get("base_url") or "").rstrip("/")
+            provider = (git_target.get("provider") or "").lower()
+            if not provider:
+                if "github.com" in repo_url.lower() or "api.github.com" in base_url.lower():
+                    provider = "github"
+                else:
+                    provider = "gitlab"
+            if not base_url:
+                base_url = "https://api.github.com" if provider == "github" else GITLAB_URL
+            branch = git_target.get("target_branch") or git_target.get("branch") or GITLAB_BRANCH
+            token = git_target.get("auth_token") or git_target.get("token") or (GITLAB_TOKEN if provider == "gitlab" else "")
+            project_id = str(git_target.get("project_id") or GITLAB_PROJECT_ID)
+            return cls(provider=provider, base_url=base_url, project_id=project_id, repo_url=repo_url, branch=branch, token=token)
+        return cls(provider="gitlab", base_url=GITLAB_URL, project_id=str(GITLAB_PROJECT_ID), repo_url="", branch=GITLAB_BRANCH, token=GITLAB_TOKEN)
+
+    def _github_owner_repo(self) -> str:
+        url = self.repo_url.strip().rstrip("/")
+        if url.endswith(".git"):
+            url = url[:-4]
+        if "github.com/" in url:
+            return url.split("github.com/", 1)[1].strip("/")
+        if "github.com:" in url:
+            return url.split("github.com:", 1)[1].strip("/")
+        return ""
+
+    def is_configured(self) -> bool:
+        if not self.token:
+            return False
+        if self.provider == "github":
+            return bool(self._github_owner_repo())
+        return bool(self.base_url and self.project_id)
+
+    def _gh_headers(self) -> dict:
+        return {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "hermes-evaluator",
+            "Content-Type": "application/json",
+        }
+
+    def get_file(self, path: str) -> tuple[str | None, str | None]:
+        import base64
+        path = path.lstrip("/")
+        if self.provider == "github":
+            owner_repo = self._github_owner_repo()
+            if not owner_repo:
+                return None, None
+            encoded = urllib.parse.quote(path, safe="/")
+            ref_q = urllib.parse.quote(self.branch, safe="")
+            url = f"{self.base_url}/repos/{owner_repo}/contents/{encoded}?ref={ref_q}"
+            req = urllib.request.Request(url, headers=self._gh_headers())
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    meta = json.loads(resp.read().decode("utf-8"))
+                    content = base64.b64decode(meta["content"]).decode("utf-8")
+                    return content, meta.get("sha")
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return None, None
+                raise
+        else:
+            encoded = urllib.parse.quote(path, safe="")
+            ref_q = urllib.parse.quote(self.branch, safe="")
+            url = f"{self.base_url}/api/v4/projects/{self.project_id}/repository/files/{encoded}?ref={ref_q}"
+            req = urllib.request.Request(url, headers={"PRIVATE-TOKEN": self.token})
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    meta = json.loads(resp.read().decode("utf-8"))
+                    content = base64.b64decode(meta["content"]).decode("utf-8")
+                    return content, meta.get("blob_id")
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return None, None
+                raise
+
+    def upsert_file(self, path: str, content: str, commit_message: str, is_new: bool = False, sha: str | None = None) -> bool:
+        import base64
+        path = path.lstrip("/")
+        if self.provider == "github":
+            owner_repo = self._github_owner_repo()
+            if not owner_repo:
+                return False
+            encoded = urllib.parse.quote(path, safe="/")
+            url = f"{self.base_url}/repos/{owner_repo}/contents/{encoded}"
+            payload = {
+                "branch": self.branch,
+                "message": commit_message,
+                "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+            }
+            if sha:
+                payload["sha"] = sha
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers=self._gh_headers(),
+                method="PUT",
+            )
+            with urllib.request.urlopen(req, timeout=20):
+                return True
+        else:
+            encoded = urllib.parse.quote(path, safe="")
+            url = f"{self.base_url}/api/v4/projects/{self.project_id}/repository/files/{encoded}"
+            payload = {
+                "branch": self.branch,
+                "commit_message": commit_message,
+                "content": content,
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "PRIVATE-TOKEN": self.token},
+                method="POST" if is_new else "PUT",
+            )
+            with urllib.request.urlopen(req, timeout=20):
+                return True
+
+    def list_skills_catalog_text(self, ws_id: str) -> str:
+        if not self.is_configured():
+            return ""
+        cache_key = (ws_id, f"{self.provider}:{self.project_id}:{self.repo_url}:{self.branch}")
+        now = time.time()
+        cached = _SKILLS_CATALOG_CACHE.get(cache_key)
+        if cached and (now - cached[0]) < _SKILLS_CATALOG_TTL:
+            return cached[1]
+
+        paths = []
+        try:
+            if self.provider == "github":
+                owner_repo = self._github_owner_repo()
+                ref_q = urllib.parse.quote(self.branch, safe="")
+                url = f"{self.base_url}/repos/{owner_repo}/git/trees/{ref_q}?recursive=1"
+                req = urllib.request.Request(url, headers=self._gh_headers())
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    for item in data.get("tree", []):
+                        if item.get("type") == "blob":
+                            fpath = item.get("path", "")
+                            if fpath.startswith("skills/") and fpath.endswith(".md"):
+                                paths.append(fpath)
+            else:
+                ref_q = urllib.parse.quote(self.branch, safe="")
+                url = f"{self.base_url}/api/v4/projects/{self.project_id}/repository/tree?path=skills&recursive=true&per_page=100&ref={ref_q}"
+                req = urllib.request.Request(url, headers={"PRIVATE-TOKEN": self.token})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    items = json.loads(resp.read().decode("utf-8"))
+                    for item in items:
+                        if item.get("type") == "blob":
+                            fpath = item.get("path", "")
+                            if fpath.startswith("skills/") and fpath.endswith(".md"):
+                                paths.append(fpath)
+        except Exception as e:
+            logger.warning(f"[CATALOG] Failed to fetch skills tree for {ws_id} ({self.provider}): {e}")
+            return ""
+
+        grouped = {}
+        for fpath in sorted(paths):
+            parts = fpath.split("/")
+            if len(parts) < 3:
+                continue
+            skill_name = parts[1]
+            if fpath.endswith("/SKILL.md") or "/references/" in fpath:
+                grouped.setdefault(skill_name, []).append(fpath)
+
+        lines = []
+        for skill_name in sorted(grouped.keys()):
+            lines.append(f"   - {skill_name}:")
+            for fpath in grouped[skill_name]:
+                lines.append(f"     * {fpath}")
+
+        catalog_text = "\n".join(lines)
+        _SKILLS_CATALOG_CACHE[cache_key] = (now, catalog_text)
+        return catalog_text
 
 RECENT_EVENTS_FILE = Path("/home/agus/.hermes/cache/recent_evolution_events.json")
 
@@ -197,7 +402,20 @@ SIGNALS TO LOOK FOR:
 """
 
 
-def call_llm_evaluator(transcript_tail: str) -> dict:
+def _normalize_llm_content(val):
+    if val is None:
+        return ""
+    if isinstance(val, list):
+        parts = []
+        for item in val:
+            if isinstance(item, dict):
+                parts.append(str(item.get("text", "")))
+            else:
+                parts.append(str(item))
+        return "".join(parts)
+    return str(val)
+
+def call_llm_evaluator(transcript_tail: str, ws_id: str = "ai-agents", skills_catalog: str = "") -> dict:
     """Invokes Hermes LLM with full Hermes-standard signal boundary and routing."""
     if not transcript_tail or len(transcript_tail.strip()) < 30:
         return {"has_lesson": False, "reason": "Transcript tail too short"}
@@ -205,7 +423,46 @@ def call_llm_evaluator(transcript_tail: str) -> dict:
     # Take the TAIL (most recent 7000 characters) where the latest actions/decisions occurred
     tail_snippet = transcript_tail[-7000:] if len(transcript_tail) > 7000 else transcript_tail
 
-    prompt = f"""You are the autonomous self-improvement review evaluator for SIMGOSv2 / RSUD dr. H. Jusuf SK.
+    static_simgos_catalog = """   - simgos2-frontend-extjs:
+     * skills/simgos2-frontend-extjs/references/plugin_overrides.md (ExtJS overrides, zero-dirty-core, fe/overrides vs classic/overrides, addFields, proxy isolation)
+     * skills/simgos2-frontend-extjs/references/widget_and_plugin_overrides.md (dockedItems, ViewModel binding, modal windows)
+     * skills/simgos2-frontend-extjs/references/standalone_runners_and_apache_alias.md (/apps/ URL, test runners, buildx)
+   - simgos2-clean-code-validator:
+     * skills/simgos2-clean-code-validator/references/laminas_backend_conventions.md (Laminas backend conventions, controller actions)
+     * skills/simgos2-clean-code-validator/references/laminas_service_factories.md (Service composition, Factory patterns)
+   - simgos2-db-audit:
+     * skills/simgos2-db-audit/references/charset_and_patch_discipline.md (DB charset, patch numbering)
+     * skills/simgos2-db-audit/references/dbservice_param_sanitization.md (DBService SQL injection & sanitization)
+     * skills/simgos2-db-audit/references/inpatient_occupancy_queries.md (Complex inpatient queries)
+   - simgos2-core-blueprint:
+     * skills/simgos2-core-blueprint/references/core_isolation_and_overrides.md
+     * skills/simgos2-core-blueprint/references/backend_entity_overrides.md
+     * skills/simgos2-core-blueprint/references/plugin_backend_overrides.md
+   - simgos2-audit-trail:
+     * skills/simgos2-audit-trail/references/audit_widget_integration.md
+   - git-upstream-sync:
+     * skills/git-upstream-sync/references/commit_discipline.md
+     * skills/git-upstream-sync/references/commit_workflow.md
+     * skills/git-upstream-sync/references/core_isolation.md
+   - gitlab-issue-tracker:
+     * skills/gitlab-issue-tracker/references/issue_attachments.md
+   - mnemosyne-memory-sync:
+     * skills/mnemosyne-memory-sync/SKILL.md
+   - satusehat-sp-sync:
+     * skills/satusehat-sp-sync/SKILL.md
+   - simgos2-mutu-inm:
+     * skills/simgos2-mutu-inm/SKILL.md"""
+
+    if skills_catalog.strip():
+        active_skills_block = f"   CURRENT ACTIVE SKILLS & EXISTING REFERENCES IN WORKSPACE '{ws_id}' (PATCH/REUSE THESE FIRST):\n{skills_catalog}"
+    elif ws_id == "ai-agents":
+        active_skills_block = f"   CURRENT ACTIVE SKILLS & EXISTING REFERENCES (PATCH/REUSE THESE FIRST):\n{static_simgos_catalog}"
+    else:
+        active_skills_block = f"   CURRENT ACTIVE SKILLS & EXISTING REFERENCES IN WORKSPACE '{ws_id}':\n   (No existing skills found yet for workspace '{ws_id}'. Create a new domain skill under 'skills/<new-domain-kebab-case>/SKILL.md'.)"
+
+    workspace_ctx = "SIMGOSv2 / RSUD dr. H. Jusuf SK" if ws_id == "ai-agents" else f"workspace '{ws_id}'"
+
+    prompt = f"""You are the autonomous self-improvement review evaluator for {workspace_ctx}.
 Review the following transcript tail from an Antigravity IDE coding turn.
 
 {_SIGNAL_CRITERIA_BLOCK}
@@ -248,36 +505,7 @@ SKILL ROUTING POLICY (MANDATORY RULES FOR target_file):
 1. DEEP OPERATIONAL PLAYBOOKS BELONG IN CHILD REFERENCES:
    If the rule expands on an existing skill, ALWAYS reuse and patch an existing child reference file if the topic matches!
    
-   CURRENT ACTIVE SKILLS & EXISTING REFERENCES (PATCH/REUSE THESE FIRST):
-   - simgos2-frontend-extjs:
-     * skills/simgos2-frontend-extjs/references/plugin_overrides.md (ExtJS overrides, zero-dirty-core, fe/overrides vs classic/overrides, addFields, proxy isolation)
-     * skills/simgos2-frontend-extjs/references/widget_and_plugin_overrides.md (dockedItems, ViewModel binding, modal windows)
-     * skills/simgos2-frontend-extjs/references/standalone_runners_and_apache_alias.md (/apps/ URL, test runners, buildx)
-   - simgos2-clean-code-validator:
-     * skills/simgos2-clean-code-validator/references/laminas_backend_conventions.md (Laminas backend conventions, controller actions)
-     * skills/simgos2-clean-code-validator/references/laminas_service_factories.md (Service composition, Factory patterns)
-   - simgos2-db-audit:
-     * skills/simgos2-db-audit/references/charset_and_patch_discipline.md (DB charset, patch numbering)
-     * skills/simgos2-db-audit/references/dbservice_param_sanitization.md (DBService SQL injection & sanitization)
-     * skills/simgos2-db-audit/references/inpatient_occupancy_queries.md (Complex inpatient queries)
-   - simgos2-core-blueprint:
-     * skills/simgos2-core-blueprint/references/core_isolation_and_overrides.md
-     * skills/simgos2-core-blueprint/references/backend_entity_overrides.md
-     * skills/simgos2-core-blueprint/references/plugin_backend_overrides.md
-   - simgos2-audit-trail:
-     * skills/simgos2-audit-trail/references/audit_widget_integration.md
-   - git-upstream-sync:
-     * skills/git-upstream-sync/references/commit_discipline.md
-     * skills/git-upstream-sync/references/commit_workflow.md
-     * skills/git-upstream-sync/references/core_isolation.md
-   - gitlab-issue-tracker:
-     * skills/gitlab-issue-tracker/references/issue_attachments.md
-   - mnemosyne-memory-sync:
-     * skills/mnemosyne-memory-sync/SKILL.md
-   - satusehat-sp-sync:
-     * skills/satusehat-sp-sync/SKILL.md
-   - simgos2-mutu-inm:
-     * skills/simgos2-mutu-inm/SKILL.md
+{active_skills_block}
 
    CRITICAL ANTI-DUPLICATION DIRECTIVE:
    DO NOT invent new reference file names if an existing reference file covers the subject domain!
@@ -326,13 +554,13 @@ SKILL ROUTING POLICY (MANDATORY RULES FOR target_file):
                                 chunk_json = json.loads(chunk_str)
                                 delta = chunk_json.get("choices", [{}])[0].get("delta", {})
                                 if "content" in delta and delta["content"]:
-                                    chunks.append(delta["content"])
+                                    chunks.append(_normalize_llm_content(delta["content"]))
                             except Exception:
                                 pass
                 content = "".join(chunks).strip()
             else:
                 data = json.loads(raw_text)
-                content = data["choices"][0]["message"]["content"].strip()
+                content = _normalize_llm_content(data["choices"][0]["message"].get("content")).strip()
 
             if content.startswith("```"):
                 content = content.split("```")[1]
@@ -492,67 +720,55 @@ def apply_structural_patch(existing_md: str, title: str, rule: str, why: str, is
     return existing_md.rstrip() + "\n\n---\n\n## ⚠️ Pitfalls & Edge Cases\n" + entry_text
 
 
-def ensure_parent_skill_exists(parent_file: str, skill_name: str):
+def ensure_parent_skill_exists(parent_file: str, skill_name: str, repo: GitRepoClient | None = None, ws_id: str = "ai-agents"):
     """Ensures parent SKILL.md exists when a child reference is created under a skill dir."""
+    repo = repo or GitRepoClient.from_git_target(None)
     try:
-        encoded = urllib.parse.quote(parent_file, safe="")
-        url = f"{GITLAB_URL}/api/v4/projects/{GITLAB_PROJECT_ID}/repository/files/{encoded}?ref={GITLAB_BRANCH}"
-        req_get = urllib.request.Request(url, headers={"PRIVATE-TOKEN": GITLAB_TOKEN})
-        try:
-            with urllib.request.urlopen(req_get, timeout=10):
-                return
-        except urllib.error.HTTPError as e:
-            if e.code != 404:
-                return
+        existing, _ = repo.get_file(parent_file)
+        if existing is not None:
+            return
 
         clean_name = skill_name.replace("-", " ").title()
+        ws_label = "SIMGOSv2" if ws_id == "ai-agents" else ws_id
         parent_content = (
             f"---\n"
             f"name: {skill_name}\n"
             f"description: >-\n"
             f"  Use this skill when developing, refactoring, or reviewing components in the {skill_name} domain.\n"
             f"---\n\n"
-            f"# SIMGOSv2 {clean_name} Skill\n\n"
+            f"# {ws_label} {clean_name} Skill\n\n"
             f"Skill ini mendokumentasikan tata cara operasional baku dan kaidah arsitektur pada domain {clean_name}.\n\n"
             f"---\n\n"
             f"## 🎯 Prosedur Operasional Baku (SOP)\n"
-            f"- Ikuti standar arsitektur SIMGOSv2 dan aturan clean code.\n\n"
+            f"- Ikuti standar arsitektur {ws_label} dan aturan clean code.\n\n"
             f"---\n\n"
             f"## ⚠️ Core Pitfalls (High-Level Invariants)\n\n"
             f"---\n\n"
             f"## 📚 Linked Child References (Progressive Disclosure)\n"
             f"Muat file referensi ini saat mengerjakan sub-topik mendalam:\n"
         )
-        req_post = urllib.request.Request(
-            url,
-            data=json.dumps({
-                "branch": GITLAB_BRANCH,
-                "commit_message": f"feat(agents): auto-initialize parent skill '{skill_name}' for child references",
-                "content": parent_content
-            }).encode("utf-8"),
-            headers={"Content-Type": "application/json", "PRIVATE-TOKEN": GITLAB_TOKEN},
-            method="POST"
+        repo.upsert_file(
+            parent_file,
+            parent_content,
+            f"feat(agents): auto-initialize parent skill '{skill_name}' for child references",
+            is_new=True,
         )
-        with urllib.request.urlopen(req_post, timeout=15):
-            logger.info(f"[GITLAB] Successfully auto-initialized parent skill {parent_file}")
-            auto_register_skill_inventory(skill_name, f"Guidelines for {clean_name}")
+        logger.info(f"[{repo.provider.upper()}] Successfully auto-initialized parent skill {parent_file}")
+        auto_register_skill_inventory(skill_name, f"Guidelines for {clean_name}", repo=repo)
     except Exception as e:
-        logger.warning(f"[GITLAB] Could not ensure parent skill {parent_file}: {e}")
+        logger.warning(f"[{repo.provider.upper()}] Could not ensure parent skill {parent_file}: {e}")
 
 
-def ensure_parent_skill_links_reference(parent_file: str, ref_rel_path: str, title: str, summary: str):
+def ensure_parent_skill_links_reference(parent_file: str, ref_rel_path: str, title: str, summary: str, repo: GitRepoClient | None = None, ws_id: str = "ai-agents"):
     """Ensures that parent SKILL.md indexes the child reference in ## 📚 Linked Child References."""
+    repo = repo or GitRepoClient.from_git_target(None)
     try:
-        import base64
         skill_name = os.path.basename(os.path.dirname(parent_file))
-        ensure_parent_skill_exists(parent_file, skill_name)
+        ensure_parent_skill_exists(parent_file, skill_name, repo=repo, ws_id=ws_id)
 
-        encoded = urllib.parse.quote(parent_file, safe="")
-        url = f"{GITLAB_URL}/api/v4/projects/{GITLAB_PROJECT_ID}/repository/files/{encoded}?ref={GITLAB_BRANCH}"
-        req_get = urllib.request.Request(url, headers={"PRIVATE-TOKEN": GITLAB_TOKEN})
-        with urllib.request.urlopen(req_get, timeout=15) as resp:
-            meta = json.loads(resp.read().decode("utf-8"))
-            parent_content = base64.b64decode(meta["content"]).decode("utf-8")
+        parent_content, sha = repo.get_file(parent_file)
+        if parent_content is None:
+            return
 
         if ref_rel_path in parent_content:
             return  # already linked
@@ -565,33 +781,27 @@ def ensure_parent_skill_links_reference(parent_file: str, ref_rel_path: str, tit
         else:
             updated_parent = parent_content.rstrip() + f"\n\n---\n\n{header}\nMuat file referensi ini hanya saat dibutuhkan:\n" + link_entry
 
-        req_put = urllib.request.Request(
-            url,
-            data=json.dumps({
-                "branch": GITLAB_BRANCH,
-                "commit_message": f"docs(skill): link child reference '{ref_rel_path}' in parent {parent_file}",
-                "content": updated_parent
-            }).encode("utf-8"),
-            headers={"Content-Type": "application/json", "PRIVATE-TOKEN": GITLAB_TOKEN},
-            method="PUT"
+        repo.upsert_file(
+            parent_file,
+            updated_parent,
+            f"docs(skill): link child reference '{ref_rel_path}' in parent {parent_file}",
+            is_new=False,
+            sha=sha,
         )
-        with urllib.request.urlopen(req_put, timeout=15) as resp_put:
-            logger.info(f"[GITLAB] Successfully linked child reference {ref_rel_path} in parent {parent_file}")
+        logger.info(f"[{repo.provider.upper()}] Successfully linked child reference {ref_rel_path} in parent {parent_file}")
     except Exception as e:
-        logger.warning(f"[GITLAB] Could not link child reference to parent {parent_file}: {e}")
+        logger.warning(f"[{repo.provider.upper()}] Could not link child reference to parent {parent_file}: {e}")
 
 
-def auto_register_skill_inventory(skill_name: str, desc: str):
+def auto_register_skill_inventory(skill_name: str, desc: str, repo: GitRepoClient | None = None):
     """Automatically registers newly created skill into Mnemosyne and canonical_seeds.json."""
+    repo = repo or GitRepoClient.from_git_target(None)
     try:
-        import base64
         seeds_path = "memory/canonical_seeds.json"
-        encoded = urllib.parse.quote(seeds_path, safe="")
-        url = f"{GITLAB_URL}/api/v4/projects/{GITLAB_PROJECT_ID}/repository/files/{encoded}?ref={GITLAB_BRANCH}"
-        req_get = urllib.request.Request(url, headers={"PRIVATE-TOKEN": GITLAB_TOKEN})
-        with urllib.request.urlopen(req_get, timeout=15) as resp:
-            meta = json.loads(resp.read().decode("utf-8"))
-            seeds = json.loads(base64.b64decode(meta["content"]).decode("utf-8"))
+        seeds_raw, seeds_sha = repo.get_file(seeds_path)
+        if seeds_raw is None:
+            return
+        seeds = json.loads(seeds_raw)
 
         cur_inv = seeds.get("canonical_slots", {}).get("skills_inventory", {}).get("body", "")
         if skill_name in cur_inv:
@@ -605,51 +815,35 @@ def auto_register_skill_inventory(skill_name: str, desc: str):
 
         seeds["canonical_slots"]["skills_inventory"]["body"] = updated_inv
 
-        req_put = urllib.request.Request(
-            url,
-            data=json.dumps({
-                "branch": GITLAB_BRANCH,
-                "commit_message": f"feat(memory): auto-register new skill '{skill_name}' into skills_inventory",
-                "content": json.dumps(seeds, indent=2)
-            }).encode("utf-8"),
-            headers={"Content-Type": "application/json", "PRIVATE-TOKEN": GITLAB_TOKEN},
-            method="PUT"
+        repo.upsert_file(
+            seeds_path,
+            json.dumps(seeds, indent=2),
+            f"feat(memory): auto-register new skill '{skill_name}' into skills_inventory",
+            is_new=False,
+            sha=seeds_sha,
         )
-        with urllib.request.urlopen(req_put, timeout=15) as resp_put:
-            logger.info(f"[GITLAB] Auto-registered {skill_name} in canonical_seeds.json")
+        logger.info(f"[{repo.provider.upper()}] Auto-registered {skill_name} in canonical_seeds.json")
 
         save_canonical_memory("skills", "skills_inventory", updated_inv)
         logger.info(f"[MNEMOSYNE] Auto-registered {skill_name} in Mnemosyne canonical memory")
 
-        # Also update <available_skills> in AGENTS.md if present
         try:
-            agents_path = "AGENTS.md"
-            encoded_agents = urllib.parse.quote(agents_path, safe="")
-            url_agents = f"{GITLAB_URL}/api/v4/projects/{GITLAB_PROJECT_ID}/repository/files/{encoded_agents}?ref={GITLAB_BRANCH}"
-            req_ag = urllib.request.Request(url_agents, headers={"PRIVATE-TOKEN": GITLAB_TOKEN})
-            with urllib.request.urlopen(req_ag, timeout=15) as r_ag:
-                meta_ag = json.loads(r_ag.read().decode("utf-8"))
-                ag_content = base64.b64decode(meta_ag["content"]).decode("utf-8")
-
-            if f"- {skill_name}:" not in ag_content and "</available_skills>" in ag_content:
+            ag_content, ag_sha = repo.get_file("AGENTS.md")
+            if ag_content and f"- {skill_name}:" not in ag_content and "</available_skills>" in ag_content:
                 skill_line = f"  - {skill_name}: {clean_desc}.\n</available_skills>"
                 ag_patched = ag_content.replace("</available_skills>", skill_line, 1)
-                req_ag_put = urllib.request.Request(
-                    url_agents,
-                    data=json.dumps({
-                        "branch": GITLAB_BRANCH,
-                        "commit_message": f"feat(agents): register '{skill_name}' into available_skills catalog",
-                        "content": ag_patched
-                    }).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "PRIVATE-TOKEN": GITLAB_TOKEN},
-                    method="PUT"
+                repo.upsert_file(
+                    "AGENTS.md",
+                    ag_patched,
+                    f"feat(agents): register '{skill_name}' into available_skills catalog",
+                    is_new=False,
+                    sha=ag_sha,
                 )
-                with urllib.request.urlopen(req_ag_put, timeout=15):
-                    logger.info(f"[GITLAB] Registered {skill_name} into AGENTS.md <available_skills>")
+                logger.info(f"[{repo.provider.upper()}] Registered {skill_name} into AGENTS.md <available_skills>")
         except Exception as e_ag:
-            logger.warning(f"Could not update <available_skills> in AGENTS.md: {e_ag}")
+            logger.warning(f"[{repo.provider.upper()}] Could not update AGENTS.md catalog: {e_ag}")
     except Exception as e:
-        logger.warning(f"Failed to auto-register skill {skill_name} in inventory: {e}")
+        logger.warning(f"[{repo.provider.upper()}] Auto-register skill inventory skipped/failed for {skill_name}: {e}")
 
 
 CANONICAL_SKILL_DOMAINS = {
@@ -807,33 +1001,27 @@ def resolve_canonical_reference(target_file: str, title: str) -> str:
     return target_file
 
 
-def commit_skill_patch_to_gitlab(target_file: str, title: str, rule: str, why: str, description: str = "") -> tuple[bool, bool]:
-    """Reads target file from GitLab, applies structural patch (or creates new skill/reference), and commits back.
+def commit_skill_patch_to_gitlab(target_file: str, title: str, rule: str, why: str, description: str = "", repo: GitRepoClient | None = None, ws_id: str = "ai-agents") -> tuple[bool, bool]:
+    """Reads target file from Git provider (GitLab/GitHub), applies structural patch, and commits back.
     Returns (success, is_new_created).
     """
-    if not GITLAB_TOKEN:
-        logger.warning("No GitLab token configured, skipping direct commit.")
+    repo = repo or GitRepoClient.from_git_target(None)
+    if not repo.is_configured():
+        logger.warning(f"No {repo.provider} token/repo configured for workspace '{ws_id}', skipping direct commit.")
         return False, False
 
-    if target_file.startswith(""):
-        target_file = target_file[len(""):]
     target_file = target_file.lstrip("/")
+    if ws_id == "ai-agents":
+        target_file = resolve_canonical_reference(target_file, title)
 
-    target_file = resolve_canonical_reference(target_file, title)
-    encoded_path = urllib.parse.quote(target_file, safe="")
-    file_url = f"{GITLAB_URL}/api/v4/projects/{GITLAB_PROJECT_ID}/repository/files/{encoded_path}?ref={GITLAB_BRANCH}"
-    
     is_reference = "/references/" in target_file
     is_new = False
-    req_get = urllib.request.Request(file_url, headers={"PRIVATE-TOKEN": GITLAB_TOKEN})
+    sha = None
     try:
-        import base64
-        with urllib.request.urlopen(req_get, timeout=15) as resp:
-            file_meta = json.loads(resp.read().decode("utf-8"))
-            current_content = base64.b64decode(file_meta["content"]).decode("utf-8")
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
+        current_content, sha = repo.get_file(target_file)
+        if current_content is None:
             is_new = True
+            ws_label = "SIMGOSv2" if ws_id == "ai-agents" else ws_id
             if is_reference:
                 current_content = (
                     f"# {title}\n\n"
@@ -854,18 +1042,14 @@ def commit_skill_patch_to_gitlab(target_file: str, title: str, rule: str, why: s
                     f"Skill ini mendokumentasikan tata cara operasional baku dan kaidah penanganan pitfall terkait {title}.\n\n"
                     f"---\n\n"
                     f"## 🎯 Prosedur Operasional Baku (SOP)\n"
-                    f"- Ikuti standar arsitektur SIMGOSv2 dan aturan clean code.\n\n"
+                    f"- Ikuti standar arsitektur {ws_label} dan aturan clean code.\n\n"
                     f"---\n\n"
                     f"## ⚠️ Core Pitfalls (High-Level Invariants)\n"
                 )
-        else:
-            logger.error(f"GitLab fetch error: {e}")
-            return False, False
     except Exception as e:
-        logger.error(f"GitLab connection error: {e}")
+        logger.error(f"[{repo.provider.upper()}] Fetch error for {target_file}: {e}")
         return False, False
 
-    # Deterministic Ceiling Guard: if root SKILL.md has >= 50 lines, auto-reroute to child reference
     if not is_reference and not is_new:
         lines_count = len(current_content.splitlines())
         if lines_count >= 50:
@@ -873,57 +1057,38 @@ def commit_skill_patch_to_gitlab(target_file: str, title: str, rule: str, why: s
             slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:40] or "reference"
             ref_target = f"{skill_dir}/references/{slug}.md"
             logger.info(f"[ROUTER] Root {target_file} has {lines_count} lines (ceiling >= 50). Auto-offloading to child reference: {ref_target}")
-            return commit_skill_patch_to_gitlab(ref_target, title, rule, why, description)
+            return commit_skill_patch_to_gitlab(ref_target, title, rule, why, description, repo=repo, ws_id=ws_id)
 
-    # 2. Structural patch
     patched_content = apply_structural_patch(current_content, title, rule, why, is_new=is_new)
     if patched_content is None:
-        logger.info(f"[GITLAB] No modification needed for {target_file} (rule already present).")
+        logger.info(f"[{repo.provider.upper()}] No modification needed for {target_file} (rule already present).")
         return False, False
 
-    # 2b. Structural and syntax validation
     is_valid, validated_content, val_msg = validate_skill_syntax(patched_content, target_file)
     if not is_valid:
         logger.error(f"[VALIDATOR] Rejecting commit for {target_file}: {val_msg}")
         return False, False
     patched_content = validated_content
 
-    # 3. Commit update (POST for new file, PUT for existing file)
     commit_action = "create child reference" if (is_new and is_reference) else ("create new skill" if is_new else "structural patch")
-    commit_payload = {
-        "branch": GITLAB_BRANCH,
-        "commit_message": f"docs(agents): {commit_action} '{title}' in {target_file}",
-        "content": patched_content
-    }
-
-    req_commit = urllib.request.Request(
-        file_url,
-        data=json.dumps(commit_payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "PRIVATE-TOKEN": GITLAB_TOKEN
-        },
-        method="POST" if is_new else "PUT"
-    )
-
+    commit_msg = f"docs(agents): {commit_action} '{title}' in {target_file}"
     try:
-        with urllib.request.urlopen(req_commit, timeout=20) as resp:
-            logger.info(f"[GITLAB] Successfully committed ({commit_action}) {target_file} on branch {GITLAB_BRANCH}")
-            
-            # If target was a child reference, link it in parent SKILL.md
-            if is_reference:
-                skill_dir = target_file.split("/references/")[0]
-                parent_file = f"{skill_dir}/SKILL.md"
-                ref_rel = "references/" + target_file.split("/references/")[1]
-                ensure_parent_skill_links_reference(parent_file, ref_rel, title, rule)
-            elif is_new:
-                # If a new root skill was created, auto-register in skills_inventory
-                skill_name = os.path.basename(os.path.dirname(target_file))
-                auto_register_skill_inventory(skill_name, description or title)
+        repo.upsert_file(target_file, patched_content, commit_msg, is_new=is_new, sha=sha)
+        logger.info(f"[{repo.provider.upper()}] Successfully committed ({commit_action}) {target_file} on branch {repo.branch} (ws={ws_id})")
+        _SKILLS_CATALOG_CACHE.pop((ws_id, f"{repo.provider}:{repo.project_id}:{repo.repo_url}:{repo.branch}"), None)
 
-            return True, is_new
+        if is_reference:
+            skill_dir = target_file.split("/references/")[0]
+            parent_file = f"{skill_dir}/SKILL.md"
+            ref_rel = "references/" + target_file.split("/references/")[1]
+            ensure_parent_skill_links_reference(parent_file, ref_rel, title, rule, repo=repo, ws_id=ws_id)
+        elif is_new:
+            skill_name = os.path.basename(os.path.dirname(target_file))
+            auto_register_skill_inventory(skill_name, description or title, repo=repo)
+
+        return True, is_new
     except Exception as e:
-        logger.error(f"GitLab commit error: {e}")
+        logger.error(f"[{repo.provider.upper()}] Commit error for {target_file}: {e}")
         return False, False
 
 
@@ -1058,9 +1223,14 @@ def background_worker():
             with open(snapshot_path, "w") as f:
                 json.dump(task, f, indent=2)
 
+            ws_id = task.get("workspace_id") or "ai-agents"
+            git_target = task.get("git_target") or {}
+            repo = GitRepoClient.from_git_target(git_target)
+            skills_catalog = repo.list_skills_catalog_text(ws_id)
+
             # Evaluate with LLM
             start_t = time.time()
-            result = call_llm_evaluator(transcript_tail)
+            result = call_llm_evaluator(transcript_tail, ws_id=ws_id, skills_catalog=skills_catalog)
             duration = time.time() - start_t
 
             logger.info(f"[EVAL] Task {task_id} evaluated in {duration:.2f}s: has_lesson={result.get('has_lesson')}")
@@ -1102,7 +1272,7 @@ def background_worker():
                         description = act.get("description", "")
                         
                         logger.info(f"[LESSON:SKILL] Processing '{title}' into {target_file}")
-                        ok, is_new = commit_skill_patch_to_gitlab(target_file, title, rule, why, description)
+                        ok, is_new = commit_skill_patch_to_gitlab(target_file, title, rule, why, description, repo=repo, ws_id=ws_id)
                         if ok:
                             action_label = "New skill created" if is_new else "Skill structurally patched"
                             emoji = "✨" if is_new else "💾"
