@@ -9,22 +9,26 @@ use tauri::{AppHandle, Emitter};
 
 fn resolve_workspace_for_transcript(cfg: &GlobalConfig, content: &str, default_ws: &Workspace) -> Workspace {
     let norm_content = content.replace("\\\\", "/").replace('\\', "/").to_lowercase();
-    let mut best_match: Option<(usize, Workspace)> = None;
+    let mut best_match: Option<(usize, usize, Workspace)> = None;
 
     for ws in cfg.workspaces.iter().filter(|w| w.enabled) {
         let norm_target = ws.target_path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase();
         if norm_target.is_empty() {
             continue;
         }
-        if norm_content.contains(&norm_target) {
+        if let Some(pos) = norm_content.find(&norm_target) {
             let len = norm_target.len();
-            if best_match.as_ref().map_or(true, |(best_len, _)| len > *best_len) {
-                best_match = Some((len, ws.clone()));
+            let is_better = match best_match {
+                None => true,
+                Some((best_pos, best_len, _)) => pos < best_pos || (pos == best_pos && len > best_len),
+            };
+            if is_better {
+                best_match = Some((pos, len, ws.clone()));
             }
         }
     }
 
-    best_match.map(|(_, ws)| ws).unwrap_or_else(|| default_ws.clone())
+    best_match.map(|(_, _, ws)| ws).unwrap_or_else(|| default_ws.clone())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
