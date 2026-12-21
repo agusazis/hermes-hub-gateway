@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.90';
+export const APP_VERSION = 'v0.8.91';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,29 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.91',
+      date: '21 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.91 (Read-Only Skills Cache Mirror & Token Scrub)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Menjadikan cache skills sebagai mirror read-only (git fetch + reset --hard FETCH_HEAD) agar perubahan lokal/frontmatter IDE tidak lagi memblokir sinkronisasi, serta membersihkan token yang tertanam di remote origin.',
+      features: [],
+      fixes: [
+        'Read-Only Cache Mirror (watcher.rs): Mengganti git pull dengan git fetch + git reset --hard FETCH_HEAD sehingga perubahan lokal atau frontmatter yang disuntikkan IDE tidak lagi menyebabkan konflik merge/pull (tanpa git clean agar USER.md tetap aman).',
+        'Origin Token Scrubbing (watcher.rs): Menjalankan git remote set-url origin ke URL bersih (tanpa token) sebelum fetch dan setelah clone sehingga token tidak lagi tersimpan di konfigurasi git cache.',
+        'Menyinkronkan seluruh string versi (Cargo.toml, tauri.conf.json, package.json, App.tsx, dan hhg-aggregator di run_mcp.js) ke 0.8.91.'
+      ],
+      architecture: [
+        'Stateless Read-Only Git Mirror & Zero-Persisted-Token Cache Remote'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.90',
       date: '21 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.90 (Sync Rules Error Propagation & Version Sync)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Meneruskan error git pull/clone dan REST API fallback ke toast error UI agar kegagalan sinkronisasi (mis. token kedaluwarsa) tidak lagi menampilkan sukses palsu.',
       features: [],
       fixes: [

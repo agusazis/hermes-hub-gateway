@@ -227,44 +227,78 @@ pub async fn sync_rules_from_git(ws: &crate::config::Workspace) -> Result<(), St
         let mut git_success = false;
         let mut git_error: Option<String> = None;
         let auth_token = git.auth_token.trim();
-        let mut repo_url = git.repo_url.trim().to_string();
+        let plain_repo_url = git.repo_url.trim();
+        let mut repo_url = plain_repo_url.to_string();
         if !auth_token.is_empty() && repo_url.starts_with("http") {
             let parts: Vec<&str> = repo_url.splitn(2, "://").collect();
             if parts.len() == 2 {
                 repo_url = format!("{}://oauth2:{}@{}", parts[0], auth_token, parts[1]);
             }
         }
+        let sanitize = |raw: &[u8]| -> String {
+            let stderr = String::from_utf8_lossy(raw);
+            if !auth_token.is_empty() {
+                stderr.replace(auth_token, "***")
+            } else {
+                stderr.into_owned()
+            }
+        };
 
         if git_dir_check.exists() {
+            if !plain_repo_url.is_empty() {
+                let _ = tokio::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&internal_path)
+                    .args(&["remote", "set-url", "origin", plain_repo_url])
+                    .output()
+                    .await;
+            }
             let pull_target = if repo_url.is_empty() {
                 "origin"
             } else {
                 repo_url.as_str()
             };
-            println!("[Git Sync] Running git pull {} {}", if pull_target == "origin" { "origin" } else { "<authenticated-url>" }, git.target_branch);
+            println!("[Git Sync] Running git fetch {} {}", if pull_target == "origin" { "origin" } else { "<authenticated-url>" }, git.target_branch);
             let res = tokio::process::Command::new("git")
                 .arg("-C")
                 .arg(&internal_path)
-                .args(&["pull", pull_target, &git.target_branch])
+                .args(&["fetch", pull_target, &git.target_branch])
                 .output()
                 .await;
             match res {
                 Ok(out) if out.status.success() => {
-                    git_success = true;
+                    println!("[Git Sync] Running git reset --hard FETCH_HEAD");
+                    let reset_res = tokio::process::Command::new("git")
+                        .arg("-C")
+                        .arg(&internal_path)
+                        .args(&["reset", "--hard", "FETCH_HEAD"])
+                        .output()
+                        .await;
+                    match reset_res {
+                        Ok(rout) if rout.status.success() => {
+                            git_success = true;
+                        }
+                        Ok(rout) => {
+                            let sanitized = sanitize(&rout.stderr);
+                            let msg = format!("git reset gagal ({}): {}", rout.status, sanitized.trim());
+                            eprintln!("[Git Sync] {}", msg);
+                            git_error = Some(msg);
+                        }
+                        Err(err) => {
+                            let msg = format!("git reset command error: {}", err);
+                            eprintln!("[Git Sync] {}", msg);
+                            git_error = Some(msg);
+                        }
+                    }
                 }
                 Ok(out) => {
-                    let stderr = String::from_utf8_lossy(&out.stderr);
-                    let sanitized = if !auth_token.is_empty() {
-                        stderr.replace(auth_token, "***")
-                    } else {
-                        stderr.into_owned()
-                    };
-                    let msg = format!("git pull gagal ({}): {}", out.status, sanitized.trim());
+                    let sanitized = sanitize(&out.stderr);
+                    let msg = format!("git fetch gagal ({}): {}", out.status, sanitized.trim());
                     eprintln!("[Git Sync] {}", msg);
                     git_error = Some(msg);
                 }
                 Err(err) => {
-                    let msg = format!("git pull command error: {}", err);
+                    let msg = format!("git fetch command error: {}", err);
                     eprintln!("[Git Sync] {}", msg);
                     git_error = Some(msg);
                 }
@@ -278,14 +312,17 @@ pub async fn sync_rules_from_git(ws: &crate::config::Workspace) -> Result<(), St
             match res {
                 Ok(out) if out.status.success() => {
                     git_success = true;
+                    if !plain_repo_url.is_empty() {
+                        let _ = tokio::process::Command::new("git")
+                            .arg("-C")
+                            .arg(&internal_path)
+                            .args(&["remote", "set-url", "origin", plain_repo_url])
+                            .output()
+                            .await;
+                    }
                 }
                 Ok(out) => {
-                    let stderr = String::from_utf8_lossy(&out.stderr);
-                    let sanitized = if !auth_token.is_empty() {
-                        stderr.replace(auth_token, "***")
-                    } else {
-                        stderr.into_owned()
-                    };
+                    let sanitized = sanitize(&out.stderr);
                     let msg = format!("git clone gagal ({}): {}", out.status, sanitized.trim());
                     eprintln!("[Git Sync] {}", msg);
                     git_error = Some(msg);
