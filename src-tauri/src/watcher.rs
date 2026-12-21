@@ -198,7 +198,7 @@ pub async fn start_watcher_loop(app: AppHandle) {
                                                         "time": Utc::now().to_rfc3339()
                                                     }));
 
-                                                    sync_rules_from_git(&target_ws).await;
+                                                    let _ = sync_rules_from_git(&target_ws).await;
                                                 }
                                             }
                                         }
@@ -217,7 +217,7 @@ pub async fn start_watcher_loop(app: AppHandle) {
     }
 }
 
-pub async fn sync_rules_from_git(ws: &crate::config::Workspace) {
+pub async fn sync_rules_from_git(ws: &crate::config::Workspace) -> Result<(), String> {
     let internal_path = PathBuf::from(&ws.internal_skills_path);
     let _ = fs::create_dir_all(&internal_path);
     println!("[Git Sync] Synchronizing rules for workspace {} at {:?}", ws.id, internal_path);
@@ -225,6 +225,7 @@ pub async fn sync_rules_from_git(ws: &crate::config::Workspace) {
     if let Some(git) = &ws.git_target {
         let git_dir_check = internal_path.join(".git");
         let mut git_success = false;
+        let mut git_error: Option<String> = None;
         let auth_token = git.auth_token.trim();
         let mut repo_url = git.repo_url.trim().to_string();
         if !auth_token.is_empty() && repo_url.starts_with("http") {
@@ -258,10 +259,14 @@ pub async fn sync_rules_from_git(ws: &crate::config::Workspace) {
                     } else {
                         stderr.into_owned()
                     };
-                    eprintln!("[Git Sync] git pull failed ({}): {}", out.status, sanitized.trim());
+                    let msg = format!("git pull gagal ({}): {}", out.status, sanitized.trim());
+                    eprintln!("[Git Sync] {}", msg);
+                    git_error = Some(msg);
                 }
                 Err(err) => {
-                    eprintln!("[Git Sync] git pull command error: {}", err);
+                    let msg = format!("git pull command error: {}", err);
+                    eprintln!("[Git Sync] {}", msg);
+                    git_error = Some(msg);
                 }
             }
         } else if !repo_url.is_empty() {
@@ -281,10 +286,14 @@ pub async fn sync_rules_from_git(ws: &crate::config::Workspace) {
                     } else {
                         stderr.into_owned()
                     };
-                    eprintln!("[Git Sync] git clone failed ({}): {}", out.status, sanitized.trim());
+                    let msg = format!("git clone gagal ({}): {}", out.status, sanitized.trim());
+                    eprintln!("[Git Sync] {}", msg);
+                    git_error = Some(msg);
                 }
                 Err(err) => {
-                    eprintln!("[Git Sync] git clone command error: {}", err);
+                    let msg = format!("git clone command error: {}", err);
+                    eprintln!("[Git Sync] {}", msg);
+                    git_error = Some(msg);
                 }
             }
         }
@@ -351,36 +360,47 @@ pub async fn sync_rules_from_git(ws: &crate::config::Workspace) {
                 }
 
                 if let Ok(resp) = req.send().await {
-                    if let Ok(tree) = resp.json::<Vec<serde_json::Value>>().await {
-                        for item in tree {
-                            if item.get("type").and_then(|t| t.as_str()) == Some("blob") {
-                                if let Some(path_str) = item.get("path").and_then(|p| p.as_str()) {
-                                    // path_str contoh: "skills/simgos2-db-audit/SKILL.md"
-                                    let rel_sub = path_str.strip_prefix("skills/").unwrap_or(path_str);
-                                    let dest_file = skills_root.join(rel_sub);
-                                    if let Some(parent) = dest_file.parent() {
-                                        let _ = fs::create_dir_all(parent);
-                                    }
+                    if resp.status().is_success() {
+                        if let Ok(tree) = resp.json::<Vec<serde_json::Value>>().await {
+                            for item in tree {
+                                if item.get("type").and_then(|t| t.as_str()) == Some("blob") {
+                                    if let Some(path_str) = item.get("path").and_then(|p| p.as_str()) {
+                                        // path_str contoh: "skills/simgos2-db-audit/SKILL.md"
+                                        let rel_sub = path_str.strip_prefix("skills/").unwrap_or(path_str);
+                                        let dest_file = skills_root.join(rel_sub);
+                                        if let Some(parent) = dest_file.parent() {
+                                            let _ = fs::create_dir_all(parent);
+                                        }
 
-                                    let encoded_file = path_str.replace('/', "%2F");
-                                    let raw_url = format!("{}/api/v4/projects/{}/repository/files/{}/raw?ref={}", host, project_identifier, encoded_file, git.target_branch);
-                                    let mut f_req = client.get(&raw_url);
-                                    if !git.auth_token.trim().is_empty() {
-                                        f_req = f_req.header("PRIVATE-TOKEN", git.auth_token.trim());
-                                    }
-                                    if let Ok(f_resp) = f_req.send().await {
-                                        if let Ok(bytes) = f_resp.bytes().await {
-                                            let _ = fs::write(&dest_file, &bytes);
+                                        let encoded_file = path_str.replace('/', "%2F");
+                                        let raw_url = format!("{}/api/v4/projects/{}/repository/files/{}/raw?ref={}", host, project_identifier, encoded_file, git.target_branch);
+                                        let mut f_req = client.get(&raw_url);
+                                        if !git.auth_token.trim().is_empty() {
+                                            f_req = f_req.header("PRIVATE-TOKEN", git.auth_token.trim());
+                                        }
+                                        if let Ok(f_resp) = f_req.send().await {
+                                            if let Ok(bytes) = f_resp.bytes().await {
+                                                let _ = fs::write(&dest_file, &bytes);
+                                            }
                                         }
                                     }
                                 }
                             }
+                            git_success = true;
+                            println!("[Git Sync] Direct REST API sync completed into standard {:?}", skills_root);
                         }
-                        println!("[Git Sync] Direct REST API sync completed into standard {:?}", skills_root);
+                    } else if git_error.is_none() {
+                        git_error = Some(format!("GitLab REST API gagal (HTTP {}). Periksa Auth Token.", resp.status()));
                     }
                 }
             }
         }
+
+        if !git_success {
+            return Err(git_error.unwrap_or_else(|| "Gagal sinkronisasi repositori Git.".to_string()));
+        }
     }
+
+    Ok(())
 }
 

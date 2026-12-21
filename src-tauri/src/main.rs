@@ -683,7 +683,12 @@ async fn trigger_manual_sync(workspace_id: Option<String>) -> serde_json::Value 
         }
     };
     
-    watcher::sync_rules_from_git(&ws).await;
+    if let Err(err) = watcher::sync_rules_from_git(&ws).await {
+        return serde_json::json!({
+            "success": false,
+            "message": err
+        });
+    }
 
     let target_dir = std::path::PathBuf::from(&ws.target_path);
     if target_dir.exists() {
@@ -1016,7 +1021,7 @@ async fn main() {
             tauri::async_runtime::spawn(async move {
                 let initial_cfg = config::load_config();
                 if let Some(active_ws) = initial_cfg.workspaces.iter().find(|w| w.id == initial_cfg.active_workspace_id) {
-                    watcher::sync_rules_from_git(active_ws).await;
+                    let _ = watcher::sync_rules_from_git(active_ws).await;
                 }
                 watcher::start_watcher_loop(handle_clone).await;
             });

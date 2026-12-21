@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.89';
+export const APP_VERSION = 'v0.8.90';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,29 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.90',
+      date: '21 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.90 (Sync Rules Error Propagation & Version Sync)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Meneruskan error git pull/clone dan REST API fallback ke toast error UI agar kegagalan sinkronisasi (mis. token kedaluwarsa) tidak lagi menampilkan sukses palsu.',
+      features: [],
+      fixes: [
+        'Error Propagation (watcher.rs & main.rs): sync_rules_from_git kini mengembalikan Result<(), String> beserta pesan stderr yang disanitasi dan status HTTP REST API fallback.',
+        'UI Error Toast (App.tsx): Tombol Sync Rules Now menampilkan toast error merah ketika backend mengembalikan success: false.',
+        'Menyinkronkan seluruh string versi (Cargo.toml, tauri.conf.json, package.json, App.tsx, dan hhg-aggregator di run_mcp.js) ke 0.8.90.'
+      ],
+      architecture: [
+        'End-to-End Git Sync Failure Surface to Desktop UI'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.89',
       date: '21 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.89 (Authenticated Git Pull Fix & Version Sync)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Memperbaiki kegagalan autentikasi diam-diam pada git pull saat Sync Rules Now dengan menyuntikkan auth_token ke URL pull serta mencatat stderr yang telah disanitasi.',
       features: [],
       fixes: [
@@ -4290,6 +4308,11 @@ export default function App() {
           }
         }
       } catch (_) {}
+
+      if (res && res.success === false) {
+        showToast('error', 'Gagal Sinkronisasi Rules', res.message || 'Sinkronisasi Git gagal. Periksa Auth Token atau koneksi repositori.');
+        return;
+      }
 
       // Resolusi nama sumber Git project dan workspace aktif secara dinamis (tanpa hardcode)
       const currentWs = config.workspaces.find(w => w.id === config.active_workspace_id) || config.workspaces[0];
