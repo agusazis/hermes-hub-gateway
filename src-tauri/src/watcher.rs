@@ -335,6 +335,17 @@ pub async fn sync_rules_from_git(ws: &crate::config::Workspace) -> Result<(), St
             }
         }
 
+        // SECURITY: Cache adalah mirror read-only; reflog tidak dibutuhkan dan dapat
+        // menyimpan URL bertoken dari git pull/clone versi lama. Purge setelah sync sukses.
+        if git_success {
+            let _ = tokio::process::Command::new("git")
+                .arg("-C")
+                .arg(&internal_path)
+                .args(&["reflog", "expire", "--expire=now", "--all"])
+                .output()
+                .await;
+        }
+
         // OTOMASI LOCAL DEVELOPER PROFILE:
         // Jika USER.md belum ada tapi USER.md.example ada di repository, salin menjadi USER.md
         let user_md = internal_path.join("USER.md");

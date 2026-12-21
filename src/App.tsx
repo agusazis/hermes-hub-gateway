@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.91';
+export const APP_VERSION = 'v0.8.92';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,28 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.92',
+      date: '21 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.92 (Cache Reflog Token Purge)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Membersihkan reflog cache skills setelah sinkronisasi sukses untuk menghapus jejak URL bertoken dari git pull/clone versi lama.',
+      features: [],
+      fixes: [
+        'Cache Reflog Token Purge (watcher.rs): Menjalankan git reflog expire --expire=now --all pada cache skills setelah sync sukses untuk menghapus catatan URL bertoken dari operasi git pull/clone versi lama; kegagalan purge tidak memblokir proses sync.',
+        'Menyinkronkan seluruh string versi (Cargo.toml, tauri.conf.json, package.json, App.tsx, dan hhg-aggregator di run_mcp.js) ke 0.8.92.'
+      ],
+      architecture: [
+        'Zero-Persisted-Token Git Cache (config, FETCH_HEAD, reflog)'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.91',
       date: '21 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.91 (Read-Only Skills Cache Mirror & Token Scrub)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Menjadikan cache skills sebagai mirror read-only (git fetch + reset --hard FETCH_HEAD) agar perubahan lokal/frontmatter IDE tidak lagi memblokir sinkronisasi, serta membersihkan token yang tertanam di remote origin.',
       features: [],
       fixes: [
