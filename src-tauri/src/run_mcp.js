@@ -328,7 +328,7 @@ function getOrCreatePooledWorker(command, args, env) {
       jsonrpc: "2.0",
       id: 0,
       method: "initialize",
-      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hhg-aggregator", version: "0.8.88" } }
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hhg-aggregator", version: "0.8.89" } }
     }) + "\n");
   } catch (err) {
     rejectInit(err);

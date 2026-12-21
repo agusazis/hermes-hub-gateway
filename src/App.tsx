@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.88';
+export const APP_VERSION = 'v0.8.89';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,29 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.89',
+      date: '21 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.89 (Authenticated Git Pull Fix & Version Sync)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Memperbaiki kegagalan autentikasi diam-diam pada git pull saat Sync Rules Now dengan menyuntikkan auth_token ke URL pull serta mencatat stderr yang telah disanitasi.',
+      features: [],
+      fixes: [
+        'Authenticated Git Pull (watcher.rs): Menginjeksi oauth2:<auth_token>@ ke URL remote saat menjalankan git pull pada sync_rules_from_git, menyamakan perilaku dengan git clone agar repositori privat tetap tersinkronisasi.',
+        'Sanitized Git Sync Logging (watcher.rs): Mencatat stderr via eprintln! ketika git pull/clone gagal dengan menyensor auth_token agar kegagalan tidak lagi diam-diam.',
+        'Menyinkronkan seluruh string versi (Cargo.toml, tauri.conf.json, package.json, App.tsx, dan hhg-aggregator di run_mcp.js) ke 0.8.89 untuk mencegah tauri-plugin-updater infinite update loop.'
+      ],
+      architecture: [
+        'Unified Authenticated Git URL Builder for Sync Operations'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.88',
       date: '21 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.88 (Compact Environment Summary, Canonical Skill Router & Version Sync)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Menghemat konsumsi token pada hermes_get_environment dengan mode summary default, mencegah duplikasi slug skill pada auto-evolution receiver, dan menyinkronkan seluruh konstanta versi ke 0.8.88 untuk mencegah update loop.',
       features: [
         'Compact hermes_get_environment (run_mcp.js): Menambahkan parameter detail ("summary" | "full", default "summary") yang meringkas daftar MCP aktif menjadi 1 baris tanpa string command lengkap.',
