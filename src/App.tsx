@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.86';
+export const APP_VERSION = 'v0.8.88';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,30 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.88',
+      date: '21 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.88 (Compact Environment Summary, Canonical Skill Router & Version Sync)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Menghemat konsumsi token pada hermes_get_environment dengan mode summary default, mencegah duplikasi slug skill pada auto-evolution receiver, dan menyinkronkan seluruh konstanta versi ke 0.8.88 untuk mencegah update loop.',
+      features: [
+        'Compact hermes_get_environment (run_mcp.js): Menambahkan parameter detail ("summary" | "full", default "summary") yang meringkas daftar MCP aktif menjadi 1 baris tanpa string command lengkap.',
+        'Canonical Skill Slug Router (antigravity_review_receiver.py): Menambahkan resolve_canonical_skill_path() untuk mengarahkan slug duplikat pada 15 domain skill ke skill kanonis sebelum patch di-commit.'
+      ],
+      fixes: [
+        'Menyinkronkan seluruh string versi (Cargo.toml, tauri.conf.json, package.json, App.tsx, dan hhg-aggregator di run_mcp.js) ke 0.8.88 untuk mencegah tauri-plugin-updater infinite update loop.'
+      ],
+      architecture: [
+        'Token-Efficient Summary-First MCP Output & Canonical Skill Routing'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.86',
       date: '08 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.86 (Rule Lookup Guard, READONLY SSH Precision & Persistent MCP Pool)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Memperbaiki bug lookup rule kosong pada hermes_get_rule, menghilangkan false-positive pada policy SSH READONLY, dan menghadirkan persistent stdio subprocess pool agar downstream MCP berbasis npx/uvx bebas timeout.',
       features: [
         'Persistent Stdio Subprocess Pool (run_mcp.js): Menjaga worker MCP downstream (seperti gitlabjsk) tetap hangat selama 5 menit idle TTL dengan JSON-RPC ID multiplexer dan auto-cleanup saat keluar.',

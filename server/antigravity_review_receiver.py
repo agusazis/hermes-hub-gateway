@@ -1001,6 +1001,41 @@ def resolve_canonical_reference(target_file: str, title: str) -> str:
     return target_file
 
 
+_CANONICAL_SKILL_PATTERNS = [
+    (re.compile(r"^(jasper-report|jasperreports-)", re.I), "simgos2-jasper-reports"),
+    (re.compile(r"^(caddy-coraza|coraza-waf|simgos2-reverse-proxy-waf$|simgos2-waf-|waf-coraza)", re.I), "simgos2-waf-coraza"),
+    (re.compile(r"^(bpjs-vclaim|simgos2-bpjs-)", re.I), "simgos2-bpjs-vclaim"),
+    (re.compile(r"^(mikrotik-|simgos2-drp-networking$)", re.I), "mikrotik-network-ops"),
+    (re.compile(r"^(grafana-loki|loki-|infra-monitoring|infra-observability|observability-|prometheus-|promtail-|simgos2-infra-monitoring$|simgos2-observability$|vm-resource-monitoring$|infra-capacity-monitoring$)", re.I), "infra-observability"),
+    (re.compile(r"^(drp-db|mysql-|percona-xtrabackup|simgos2-db-backup|simgos2-drp-ops$)", re.I), "drp-database-recovery"),
+    (re.compile(r"^(apache-php|php-fpm-|simgos2-ops-perf$|simgos2-ops-tuning$|simgos2-infra-ops$|simgos2-ops-infrastructure$)", re.I), "simgos2-server-tuning"),
+    (re.compile(r"^(php-migration-el9$|php82-migration-ops$|simgos2-el9-|simgos2-server-migration$|simgos2-vm-runtime$)", re.I), "simgos2-php82-migration"),
+    (re.compile(r"^(simgos2-cicd-|simgos2-cluster-ops$|simgos2-deploy-|simgos2-ops-deployment$|simgos2-rpm-deployment$)", re.I), "simgos2-deployment"),
+    (re.compile(r"^(mcp-server-|mcp-stdio-)", re.I), "mcp-server-dev"),
+    (re.compile(r"^(remote-ssh-|remote-systemd-ops$)", re.I), "remote-ssh-ops"),
+    (re.compile(r"^proxmox-vm-", re.I), "proxmox-vm-ops"),
+    (re.compile(r"^synology-", re.I), "synology-backup-nfs"),
+    (re.compile(r"^(tomcat-|simgos2-report-)", re.I), "tomcat-reporting-service"),
+    (re.compile(r"^production-deployment-safety$", re.I), "simgos2-production-safety"),
+]
+
+
+def resolve_canonical_skill_path(target_file: str) -> str:
+    """Rewrites duplicate-prone domain skill slugs to their canonical skill directory."""
+    parts = target_file.split("/")
+    if len(parts) < 2 or parts[0] != "skills":
+        return target_file
+    slug = parts[1]
+    for pattern, canonical in _CANONICAL_SKILL_PATTERNS:
+        if pattern.search(slug):
+            if slug != canonical:
+                logger.info(f"[ROUTER] Canonicalized skill slug '{slug}' -> '{canonical}'")
+                parts[1] = canonical
+                return "/".join(parts)
+            break
+    return target_file
+
+
 def commit_skill_patch_to_gitlab(target_file: str, title: str, rule: str, why: str, description: str = "", repo: GitRepoClient | None = None, ws_id: str = "ai-agents") -> tuple[bool, bool]:
     """Reads target file from Git provider (GitLab/GitHub), applies structural patch, and commits back.
     Returns (success, is_new_created).
@@ -1012,6 +1047,7 @@ def commit_skill_patch_to_gitlab(target_file: str, title: str, rule: str, why: s
 
     target_file = target_file.lstrip("/")
     if ws_id == "ai-agents":
+        target_file = resolve_canonical_skill_path(target_file)
         target_file = resolve_canonical_reference(target_file, title)
 
     is_reference = "/references/" in target_file

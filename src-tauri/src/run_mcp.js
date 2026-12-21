@@ -328,7 +328,7 @@ function getOrCreatePooledWorker(command, args, env) {
       jsonrpc: "2.0",
       id: 0,
       method: "initialize",
-      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hhg-aggregator", version: "0.8.86" } }
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hhg-aggregator", version: "0.8.88" } }
     }) + "\n");
   } catch (err) {
     rejectInit(err);
@@ -1174,7 +1174,10 @@ function getBuiltinSkillsTools() {
       description: "[hermes] Menampilkan pemetaan dinamis representatif antara server MCP yang terdaftar di HHG dengan target repositori/lingkungan kerja aktif untuk mencegah salah pemanggilan tools.",
       inputSchema: {
         type: "object",
-        properties: { workspace_id: wsIdProp }
+        properties: {
+          workspace_id: wsIdProp,
+          detail: { type: "string", enum: ["summary", "full"], description: "Level detail output: 'summary' (default, hemat token) atau 'full' (termasuk command MCP lengkap)" }
+        }
       }
     },
     {
@@ -1649,16 +1652,23 @@ rl.on("line", async (line) => {
         const activeServers = (cfg.mcp_servers || []).filter(s => s.enabled);
         const enabledWorkspaces = (cfg.workspaces || []).filter(w => w.enabled !== false);
         
+        const isFull = (toolArgs.detail || "summary").toLowerCase() === "full";
         let report = "# Dynamic Environment & Tool Mapping Context\n\n";
-        report += "Dokumen ini menyajikan pemetaan representatif antara server MCP yang aktif di HHG dengan target lingkungan kerja untuk memandu agen agar tidak salah memanggil tools.\n\n";
+        if (isFull) {
+          report += "Dokumen ini menyajikan pemetaan representatif antara server MCP yang aktif di HHG dengan target lingkungan kerja untuk memandu agen agar tidak salah memanggil tools.\n\n";
+        }
         report += `### Konteks Workspace Sesi Ini:\n- **Workspace Aktif (Resolved)**: \`${wsCtx.workspaceId}\`${wsCtx.workspace?.target_path ? ` (\`${wsCtx.workspace.target_path}\`)` : ""}\n`;
         if (enabledWorkspaces.length > 0) {
           report += `- **Workspace Paralel Aktif (${enabledWorkspaces.length})**: ${enabledWorkspaces.map(w => `\`${w.id}\``).join(", ")}\n`;
         }
-        report += "\n### Daftar Server MCP Aktif di HHG:\n";
-        activeServers.forEach(s => {
-          report += `- **${s.name || s.id}**: Command: \`${s.command} ${(s.args || []).join(' ')}\`\n`;
-        });
+        if (isFull) {
+          report += "\n### Daftar Server MCP Aktif di HHG:\n";
+          activeServers.forEach(s => {
+            report += `- **${s.name || s.id}**: Command: \`${s.command} ${(s.args || []).join(' ')}\`\n`;
+          });
+        } else {
+          report += `- **MCP Aktif (${activeServers.length})**: ${activeServers.map(s => `\`${s.name || s.id}\``).join(", ")}\n`;
+        }
         report += "\n### Catatan Pemetaan Peran / Proyek (Custom Mappings):\n";
         if (Object.keys(customMappings).length === 0) {
           report += "_Belum ada catatan pemetaan kustom. Agen dapat memperbarui ini via `hermes_update_environment`._\n";
