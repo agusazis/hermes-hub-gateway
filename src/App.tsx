@@ -120,7 +120,7 @@ interface SkillHierarchyItem {
   references: string[];
 }
 
-export const APP_VERSION = 'v0.8.92';
+export const APP_VERSION = 'v0.8.93';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workspaces' | 'mcp_hub' | 'logs' | 'releases' | 'settings'>('dashboard');
@@ -814,11 +814,30 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.8.93',
+      date: '21 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.93 (Zero-Footprint Edit Workspace & Legacy Junction Removal)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Menghapus injeksi legacy NTFS junction .agents/ saat Edit Workspace, otomatis memutus sisa junction lama, dan menjalankan sinkronisasi Git + AGENTS.md (Zero-Footprint).',
+      features: [],
+      fixes: [
+        'Hapus Legacy Junction Injection (main.rs, workspace.rs, App.tsx): Menghapus command link_workspace_junction dan helper create_ntfs_junction agar folder .agents/ tidak lagi diinject ke root project saat Edit Workspace.',
+        'Auto-Cleanup & Zero-Footprint Sync (App.tsx): Saat Simpan & Sinkronkan Workspace pada mode edit, HHG otomatis memutus junction .agents/ sisa lama tanpa menghapus isi cache, menulis ulang AGENTS.md, lalu menjalankan trigger_manual_sync.',
+        'Perbaikan UX & Spinner Reset (App.tsx): Menambahkan finally block untuk mereset state loading spinner saat edit workspace selesai, serta memperbarui teks petunjuk UI ke arsitektur Zero-Footprint MCP.',
+        'Menyinkronkan seluruh string versi (Cargo.toml, tauri.conf.json, package.json, App.tsx, dan hhg-aggregator di run_mcp.js) ke 0.8.93.'
+      ],
+      architecture: [
+        'Consistent Zero-Footprint MCP Context Across Create & Edit Workspace'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.92',
       date: '21 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.92 (Cache Reflog Token Purge)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Membersihkan reflog cache skills setelah sinkronisasi sukses untuk menghapus jejak URL bertoken dari git pull/clone versi lama.',
       features: [],
       fixes: [
@@ -4416,14 +4435,14 @@ export default function App() {
     if (!newWsName || !newWsPath) return;
 
     setIsSubmittingWorkspace(true);
-    setSyncMessage("Sedang memproses workspace & memasang NTFS junction...");
+    setSyncMessage("Sedang memproses workspace Zero-Footprint...");
 
     if (editingWorkspaceIndex !== null) {
       try {
         const wsToEdit = config.workspaces[editingWorkspaceIndex];
         const gitTarget: GitTarget | undefined = newWsGitRepoUrl ? {
           provider: newWsGitProvider,
-          base_url: newWsGitRepoUrl.includes("github.com") ? "https://github.com" : "http://172.168.1.33",
+          base_url: newWsGitBaseUrl.trim() || (newWsGitRepoUrl.includes("github.com") ? "https://github.com" : "http://172.168.1.33"),
           project_id: newWsGitProjectId || "0",
           repo_url: newWsGitRepoUrl,
           target_branch: newWsGitBranch || "main",
@@ -4446,14 +4465,46 @@ export default function App() {
         setConfig(updated);
         await invoke("save_system_config", { cfg: updated });
 
-        // Pasang ulang NTFS Junction jika path target atau git berubah saat edit
+        // Zero-Footprint cleanup: putuskan junction .agents/ sisa arsitektur lama tanpa menghapus isi cache
         try {
-          const agentsSource = wsToEdit.internal_skills_path || ``;
-          if (agentsSource) {
-            await invoke('link_workspace_junction', {
-              projectPath: newWsPath,
-              agentsSourcePath: agentsSource
-            });
+          await invoke('remove_workspace_junction', { targetPath: newWsPath });
+        } catch (_) {}
+        if (wsToEdit.target_path && wsToEdit.target_path !== newWsPath) {
+          try {
+            await invoke('remove_workspace_junction', { targetPath: wsToEdit.target_path });
+          } catch (_) {}
+        }
+
+        // Pastikan AGENTS.md ditulis ulang sesuai arsitektur Zero-Footprint
+        try {
+          await invoke('scaffold_new_agents_project', {
+            destPath: newWsPath,
+            projectName: newWsName
+          });
+        } catch (_) {}
+
+        // Sinkronisasi rules & skills dari remote Git saat Simpan & Sinkronkan Workspace
+        if (gitTarget && gitTarget.repo_url) {
+          setSyncMessage("Mengunduh aturan & skills dari remote repository...");
+          const syncRes: any = await invoke('trigger_manual_sync', { workspaceId: wsToEdit.id });
+          if (syncRes && syncRes.success === false) {
+            showToast('error', 'Gagal Sinkronisasi Rules', syncRes.message || 'Gagal sinkronisasi dari remote Git.');
+          } else {
+            try {
+              const dynamicSkills: any = await invoke('get_skills_hierarchy', { workspaceId: wsToEdit.id });
+              if (dynamicSkills && dynamicSkills.length > 0) {
+                setSkillsHierarchy(dynamicSkills);
+              }
+            } catch (_) {}
+            showToast('success', 'Workspace Diperbarui', syncRes?.message || `Workspace "${newWsName}" berhasil diperbarui & disinkronkan.`);
+          }
+        }
+
+        // Audit readiness setelah cleanup & sync
+        try {
+          const report: any = await invoke('check_workspace_readiness', { projectPath: newWsPath });
+          if (report) {
+            setWorkspaceReadiness(prev => ({ ...prev, [wsToEdit.id]: report }));
           }
         } catch (_) {}
 
@@ -4470,6 +4521,8 @@ export default function App() {
       } catch (err) {
         alert(`Gagal memperbarui workspace: ${err}`);
         return;
+      } finally {
+        setIsSubmittingWorkspace(false);
       }
     }
 
@@ -6547,7 +6600,7 @@ export default function App() {
                   </div>
                   <div className="text-[10px] text-slate-400 flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>HHG akan membuat junction <code>.agents/</code> di dalam folder project ini tanpa mengubah commit Git project Anda.</span>
+                    <span>HHG hanya menulis <code>AGENTS.md</code> di folder project ini; skills &amp; rules diakses via MCP (Zero-Footprint) tanpa membuat folder <code>.agents/</code>.</span>
                   </div>
                 </div>
 

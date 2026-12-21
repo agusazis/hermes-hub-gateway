@@ -290,46 +290,6 @@ pub async fn list_remote_projects(
     }
 }
 
-/// Helper to create NTFS Junction on Windows (mklink /J)
-pub fn create_ntfs_junction(link_path: &Path, target_path: &Path) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        if link_path.symlink_metadata().is_ok() || link_path.exists() {
-            let _ = Command::new("cmd")
-                .args(&["/c", "rmdir", link_path.to_str().unwrap_or("")])
-                .output();
-        }
-
-        let output = Command::new("cmd")
-            .args(&[
-                "/c",
-                "mklink",
-                "/J",
-                link_path.to_str().unwrap_or(""),
-                target_path.to_str().unwrap_or(""),
-            ])
-            .output()
-            .map_err(|e| format!("Gagal memanggil cmd mklink: {}", e))?;
-
-        if !output.status.success() {
-            let err_msg = String::from_utf8_lossy(&output.stderr);
-            let out_msg = String::from_utf8_lossy(&output.stdout);
-            return Err(format!("mklink gagal: {} {}", err_msg, out_msg));
-        }
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        if link_path.symlink_metadata().is_ok() || link_path.exists() {
-            let _ = fs::remove_file(link_path);
-            let _ = fs::remove_dir_all(link_path);
-        }
-        std::os::unix::fs::symlink(target_path, link_path)
-            .map_err(|e| format!("Gagal membuat symlink unix: {}", e))?;
-        Ok(())
-    }
-}
-
 /// Helper to safely remove an NTFS Junction without deleting target contents
 pub fn remove_ntfs_junction(link_path: &Path) -> Result<(), String> {
     if link_path.symlink_metadata().is_err() && !link_path.exists() {

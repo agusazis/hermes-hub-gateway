@@ -946,13 +946,6 @@ fn scaffold_new_agents_project(dest_path: String, project_name: String) -> Resul
     workspace::scaffold_new_agents_structure(&PathBuf::from(dest_path), &project_name)
 }
 
-#[tauri::command]
-fn link_workspace_junction(project_path: String, agents_source_path: String) -> Result<(), String> {
-    let link = PathBuf::from(project_path).join(".agents");
-    let target = PathBuf::from(agents_source_path);
-    workspace::create_ntfs_junction(&link, &target)
-}
-
 #[tokio::main]
 async fn main() {
     tauri::Builder::default()
@@ -1056,7 +1049,6 @@ async fn main() {
             list_git_projects,
             check_workspace_readiness,
             scaffold_new_agents_project,
-            link_workspace_junction,
             remove_workspace_junction,
             open_ssh_audit_logs_folder,
             open_in_browser,
