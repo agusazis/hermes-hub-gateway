@@ -1,6 +1,6 @@
 [package]
 name = "hermes-hub-gateway"
-version = "0.8.95"
+version = "0.8.96"
 description = "Hermes Hub Gateway (HHG) - Desktop MCP Hub & Watcher for SIMGOSv2 AI Agents"
 authors = ["Agus Azis"]
 edition = "2021"
@@ -22,6 +22,8 @@ dirs = "5.0"
 anyhow = "1.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 ssh2 = "0.9"
+mysql = { version = "25", default-features = false, features = ["minimal"] }
+postgres = "0.19"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

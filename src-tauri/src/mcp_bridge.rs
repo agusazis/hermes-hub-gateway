@@ -142,6 +142,25 @@ Content-Length: 0\r\n\r\n";
             let bad_res = "HTTP/1.1 400 Bad Request\r\n\r\n";
             let _ = stream.write_all(bad_res.as_bytes()).await;
         }
+    } else if method == "POST" && path == "/internal/db" {
+        let mut body = "";
+        if let Some(pos) = request_str.find("\r\n\r\n") {
+            body = &request_str[pos + 4..];
+        }
+        let resp_json = match serde_json::from_str::<serde_json::Value>(body.trim()) {
+            Ok(payload) => match crate::db_vault::handle_db_rpc(payload).await {
+                Ok(text) => serde_json::json!({ "ok": true, "text": text }),
+                Err(err) => serde_json::json!({ "ok": false, "error": err }),
+            },
+            Err(e) => serde_json::json!({ "ok": false, "error": format!("Invalid JSON body: {}", e) }),
+        };
+        let resp_body = resp_json.to_string();
+        let http_res = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            resp_body.len(),
+            resp_body
+        );
+        let _ = stream.write_all(http_res.as_bytes()).await;
     } else if method == "OPTIONS" {
         let cors_res = "HTTP/1.1 200 OK\r\n\
 Access-Control-Allow-Origin: *\r\n\

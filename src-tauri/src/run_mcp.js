@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
+const http = require("http");
 const { spawn } = require("child_process");
 
 const homeDir = process.env.HOME || process.env.USERPROFILE || (typeof os.homedir === "function" ? os.homedir() : "/home/user");
@@ -127,6 +128,9 @@ function sendResponse(obj) {
         let targetIp = "local";
         if (audit.target) {
           targetName = audit.target;
+        } else if (typeof audit.toolName === "string" && audit.toolName.startsWith("db_")) {
+          targetName = (audit.toolArgs && (audit.toolArgs.target || audit.toolArgs.connection)) || "db-gateway";
+          serverId = "db-gateway";
         } else if (typeof audit.toolName === "string" && audit.toolName.startsWith("mikrotik")) {
           targetName = (audit.toolArgs && (audit.toolArgs.router || audit.toolArgs.target)) || "mikrotik";
           serverId = "mikrotik";
@@ -1224,6 +1228,127 @@ function getBuiltinSkillsTools() {
   ];
 }
 
+function loadDbConnections() {
+  const file = path.join(homeDir, ".hermes-hub", "vault", "db_connections.json");
+  if (!fs.existsSync(file)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function isDbMcpActive(cfg) {
+  if (cfg && cfg.db_mcp_enabled === false) return false;
+  const conns = loadDbConnections();
+  if (Array.isArray(conns) && conns.length > 0 && conns.every(c => c.enabled === false)) {
+    return false;
+  }
+  return true;
+}
+
+function getDbTools() {
+  return [
+    {
+      name: "db_list_connections",
+      description: "[db-gateway] List active DB connections (MySQL/PostgreSQL). Optional category filter.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          category: { type: "string", description: "Optional case-insensitive category filter" }
+        }
+      }
+    },
+    {
+      name: "db_list_databases",
+      description: "[db-gateway] List databases/schemas on target connection.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Connection alias or host (optional if only 1 active)" }
+        }
+      }
+    },
+    {
+      name: "db_list_tables",
+      description: "[db-gateway] List tables on target DB with optional LIKE/ILIKE pattern filter.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Connection alias or host" },
+          database: { type: "string", description: "Optional database name override" },
+          pattern: { type: "string", description: "Optional SQL LIKE pattern (e.g. 'kunjungan%')" }
+        }
+      }
+    },
+    {
+      name: "db_describe_table",
+      description: "[db-gateway] Compact table schema (column, type, PK/NN/IDX/AI flags, default).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Connection alias or host" },
+          database: { type: "string", description: "Optional database name override" },
+          table: { type: "string", description: "Table name (or schema.table)" }
+        },
+        required: ["table"]
+      }
+    },
+    {
+      name: "db_run_query",
+      description: "[db-gateway] Run SQL query (compact TSV, default limit=50, auto-truncate cells>200 chars). READ-ONLY enforced unless FULL.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "Connection alias or host" },
+          database: { type: "string", description: "Optional database name override" },
+          query: { type: "string", description: "SQL query to execute" },
+          limit: { type: "number", description: "Max rows to return (default 50, max 500)" },
+          max_cell_len: { type: "number", description: "Max chars per cell before truncation (default 200)" }
+        },
+        required: ["query"]
+      }
+    }
+  ];
+}
+
+function callHhgDbRpc(action, params) {
+  return new Promise((resolve) => {
+    const body = JSON.stringify({ action, ...(params || {}) });
+    const req = http.request({
+      hostname: "127.0.0.1",
+      port: 9126,
+      path: "/internal/db",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(body)
+      },
+      timeout: 30000
+    }, (res) => {
+      let data = "";
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(data);
+          resolve(parsed);
+        } catch (e) {
+          resolve({ ok: false, error: `Invalid response from HHG DB bridge: ${e.message}` });
+        }
+      });
+    });
+    req.on("error", (err) => {
+      resolve({ ok: false, error: `Gagal terhubung ke HHG DB bridge (127.0.0.1:9126): ${err.message}. Pastikan aplikasi Hermes Hub Gateway sedang berjalan.` });
+    });
+    req.on("timeout", () => {
+      req.destroy();
+      resolve({ ok: false, error: "Query DB timeout (>30s)." });
+    });
+    req.write(body);
+    req.end();
+  });
+}
+
 function isMikrotikMcpActive(cfg) {
   if (cfg && cfg.mikrotik_mcp_enabled === false) return false;
   const routers = loadMikrotikRouters();
@@ -1304,6 +1429,18 @@ async function buildAndSaveCache() {
     if (TARGET_SERVER === "hermes" || TARGET_SERVER === "core" || TARGET_SERVER === "hermes-gateway") {
       activeServers = [];
       includeHermesBuiltin = true;
+    } else if (TARGET_SERVER === "db-gateway" || TARGET_SERVER === "db" || TARGET_SERVER === "database") {
+      activeServers = [];
+      includeHermesBuiltin = false;
+      if (!isDbMcpActive(cfg)) {
+        return { tools: [], routing: {}, disabled: true };
+      }
+      const dbTools = getDbTools();
+      const routing = {};
+      for (const dt of dbTools) {
+        routing[dt.name] = { builtin: true, originalToolName: dt.name, isDb: true };
+      }
+      return { tools: dbTools, routing };
     } else if (TARGET_SERVER === "mikrotik" || TARGET_SERVER === "mikrotik-router" || TARGET_SERVER === "mikrotikrouter" || TARGET_SERVER === "routeros") {
       activeServers = [];
       includeHermesBuiltin = false;
@@ -1765,6 +1902,26 @@ rl.on("line", async (line) => {
           id: id,
           result: { content: [{ type: "text", text: contextReport }] }
         });
+      } else if (
+        toolName === "db_list_connections" ||
+        toolName === "db_list_databases" ||
+        toolName === "db_list_tables" ||
+        toolName === "db_describe_table" ||
+        toolName === "db_run_query"
+      ) {
+        const actionMap = {
+          db_list_connections: "list_connections",
+          db_list_databases: "list_databases",
+          db_list_tables: "list_tables",
+          db_describe_table: "describe_table",
+          db_run_query: "run_query"
+        };
+        const res = await callHhgDbRpc(actionMap[toolName], toolArgs || {});
+        if (!res.ok) {
+          sendResponse({ jsonrpc: "2.0", id: id, result: { content: [{ type: "text", text: res.error || "DB RPC error" }], isError: true } });
+        } else {
+          sendResponse({ jsonrpc: "2.0", id: id, result: { content: [{ type: "text", text: res.text || "" }] } });
+        }
       } else if (toolName === "mikrotik_list_routers" || toolName === "mikrotik_mikrotik_list_routers") {
         const allRouters = loadMikrotikRouters();
         if (allRouters.length === 0) {

@@ -51,6 +51,8 @@ pub struct GlobalConfig {
     pub mikrotik_mcp_enabled: bool,
     #[serde(default = "default_true")]
     pub remote_ssh_mcp_enabled: bool,
+    #[serde(default = "default_true")]
+    pub db_mcp_enabled: bool,
 }
 
 pub fn resolve_default_profile() -> String {
@@ -82,6 +84,7 @@ impl Default for GlobalConfig {
             mcp_servers: Vec::new(),
             mikrotik_mcp_enabled: true,
             remote_ssh_mcp_enabled: true,
+            db_mcp_enabled: true,
         }
     }
 }
@@ -111,7 +114,7 @@ pub fn get_app_data_dir() -> PathBuf {
             return true;
         }
         if let Ok(content) = fs::read_to_string(path) {
-            if !content.contains("getMikrotikTools") || content.len() != RUNNER_BYTES.len() {
+            if !content.contains("getMikrotikTools") || !content.contains("getDbTools") || content.len() != RUNNER_BYTES.len() {
                 return true;
             }
         }

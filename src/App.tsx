@@ -49,6 +49,30 @@ interface MikrotikTestResult {
   uptime?: string;
 }
 
+interface DbConnectionConfig {
+  id: string;
+  alias: string;
+  engine: 'mysql' | 'postgres';
+  host: string;
+  port: number;
+  user: string;
+  password?: string;
+  database?: string;
+  tier: 'production' | 'development';
+  category?: string;
+  allow_elevated: boolean;
+  enabled: boolean;
+  description?: string;
+  created_at: string;
+}
+
+interface DbTestResult {
+  success: boolean;
+  message: string;
+  latency_ms: number;
+  server_version?: string;
+}
+
 interface McpServerEntry {
   name: string;
   command: string;
@@ -111,6 +135,7 @@ interface GlobalConfig {
   workspaces: Workspace[];
   mcp_servers: McpServerEntry[];
   mikrotik_mcp_enabled?: boolean;
+  db_mcp_enabled?: boolean;
   remote_ssh_mcp_enabled?: boolean;
 }
 
@@ -268,7 +293,8 @@ export default function App() {
     workspaces: [],
     mcp_servers: [],
     mikrotik_mcp_enabled: true,
-    remote_ssh_mcp_enabled: true
+    remote_ssh_mcp_enabled: true,
+    db_mcp_enabled: true
   });
 
   // Hirarki Skills: Parent SKILL.md dengan Child References
@@ -334,7 +360,7 @@ export default function App() {
   
   // MCP Testing & Tool Calling Discovery state
   const [selectedMcpName, setSelectedMcpName] = useState<string>('');
-  const [mcpHubSection, setMcpHubSection] = useState<'servers' | 'ssh' | 'mikrotik' | 'ssh_audit'>('servers');
+  const [mcpHubSection, setMcpHubSection] = useState<'servers' | 'ssh' | 'mikrotik' | 'db' | 'ssh_audit'>('servers');
   const [sshAuditLogs, setSshAuditLogs] = useState<SshAuditLogEntry[]>([]);
   const [loadingSshAudit, setLoadingSshAudit] = useState<boolean>(false);
   const [sshAuditFilter, setSshAuditFilter] = useState<string>('');
@@ -697,6 +723,28 @@ export default function App() {
   const [mikrotikTestResult, setMikrotikTestResult] = useState<MikrotikTestResult | null>(null);
   const [routerPingStatus, setRouterPingStatus] = useState<Record<string, { testing?: boolean; success?: boolean; latency_ms?: number; message?: string; checked_at?: number }>>({});
   const [isPingingAllRouters, setIsPingingAllRouters] = useState<boolean>(false);
+
+  // Database Vault Gateway State
+  const [dbConnections, setDbConnections] = useState<DbConnectionConfig[]>([]);
+  const [showAddDbModal, setShowAddDbModal] = useState<boolean>(false);
+  const [editingDbConn, setEditingDbConn] = useState<DbConnectionConfig | null>(null);
+  const [dbAlias, setDbAlias] = useState<string>('');
+  const [dbEngine, setDbEngine] = useState<'mysql' | 'postgres'>('mysql');
+  const [dbHost, setDbHost] = useState<string>('');
+  const [dbPort, setDbPort] = useState<number>(3306);
+  const [dbUser, setDbUser] = useState<string>('root');
+  const [dbPassword, setDbPassword] = useState<string>('');
+  const [dbDatabase, setDbDatabase] = useState<string>('');
+  const [dbTier, setDbTier] = useState<'production' | 'development'>('production');
+  const [dbCategory, setDbCategory] = useState<string>('');
+  const [dbDesc, setDbDesc] = useState<string>('');
+  const [dbAllowElevated, setDbAllowElevated] = useState<boolean>(false);
+  const [isSavingDb, setIsSavingDb] = useState<boolean>(false);
+  const [isTestingDb, setIsTestingDb] = useState<boolean>(false);
+  const [dbTestResult, setDbTestResult] = useState<DbTestResult | null>(null);
+  const [dbSearchQuery, setDbSearchQuery] = useState<string>('');
+  const [dbCategoryFilter, setDbCategoryFilter] = useState<string>('all');
+  const [dbTierFilter, setDbTierFilter] = useState<string>('all');
   const [newMcpCmd, setNewMcpCmd] = useState('');
   const [newMcpArgs, setNewMcpArgs] = useState('');
   const [newMcpDesc, setNewMcpDesc] = useState('');
@@ -4153,6 +4201,7 @@ export default function App() {
           setConfig(res);
           loadSshHostsList();
           loadMikrotikRoutersList();
+          loadDbConnectionsList();
           // Auto-fetch dynamic skills hierarchy from disk/git
           invoke<SkillHierarchyItem[]>('get_skills_hierarchy', { workspaceId: res.active_workspace_id })
             .then((skills) => {
@@ -5188,6 +5237,169 @@ export default function App() {
         nextVal
           ? 'Seluruh host SSH yang aktif kembali diekspos ke IDE (status per-host tetap terjaga).'
           : 'MCP remote-ssh dimatikan total (0 tools ke IDE) tanpa mengubah status masing-masing host.'
+      );
+    } catch (err: any) {
+      setConfig(config);
+      showToast('error', 'Gagal Simpan Status Global', err?.toString() || 'Gagal menyimpan konfigurasi.');
+    }
+  };
+
+  const loadDbConnectionsList = async () => {
+    try {
+      const res = await invoke<DbConnectionConfig[]>('list_db_connections');
+      if (res) setDbConnections(res);
+    } catch (e) {
+      console.error('Failed to load DB connections:', e);
+    }
+  };
+
+  const handleOpenNewDb = () => {
+    setDbTestResult(null);
+    setEditingDbConn(null);
+    setDbAlias('');
+    setDbEngine('mysql');
+    setDbHost('');
+    setDbPort(3306);
+    setDbUser('root');
+    setDbPassword('');
+    setDbDatabase('');
+    setDbTier('production');
+    setDbCategory('');
+    setDbDesc('');
+    setDbAllowElevated(false);
+    setShowAddDbModal(true);
+  };
+
+  const handleOpenEditDb = (conn: DbConnectionConfig) => {
+    setDbTestResult(null);
+    setEditingDbConn(conn);
+    setDbAlias(conn.alias);
+    setDbEngine(conn.engine === 'postgres' ? 'postgres' : 'mysql');
+    setDbHost(conn.host);
+    setDbPort(conn.port || (conn.engine === 'postgres' ? 5432 : 3306));
+    setDbUser(conn.user || 'root');
+    setDbPassword('');
+    setDbDatabase(conn.database || '');
+    setDbTier(conn.tier === 'development' ? 'development' : 'production');
+    setDbCategory(conn.category || '');
+    setDbDesc(conn.description || '');
+    setDbAllowElevated(conn.allow_elevated || false);
+    setShowAddDbModal(true);
+  };
+
+  const handleTestDbModal = async () => {
+    if (!dbHost.trim() || !dbUser.trim()) {
+      showToast('error', 'Validasi Gagal', 'Harap isi minimal Host dan User database.');
+      return;
+    }
+    setIsTestingDb(true);
+    setDbTestResult(null);
+    try {
+      const res = await invoke<DbTestResult>('test_db_connection', {
+        conn: {
+          id: editingDbConn?.id || '',
+          alias: dbAlias || editingDbConn?.alias || 'test',
+          engine: dbEngine,
+          host: dbHost.trim(),
+          port: dbPort || (dbEngine === 'postgres' ? 5432 : 3306),
+          user: dbUser.trim(),
+          password: dbPassword ? dbPassword : (editingDbConn ? '••••••••' : null),
+          database: dbDatabase.trim() || null,
+          tier: dbTier,
+          category: dbCategory.trim() || null,
+          allow_elevated: dbAllowElevated,
+          enabled: editingDbConn ? editingDbConn.enabled !== false : true,
+          description: dbDesc.trim() || null,
+          created_at: editingDbConn?.created_at || ''
+        }
+      });
+      setDbTestResult(res);
+      showToast(res.success ? 'success' : 'error', res.success ? 'Koneksi DB Valid' : 'Koneksi DB Gagal', res.message);
+    } catch (err: any) {
+      const msg = err?.toString() || 'Gagal uji koneksi database.';
+      setDbTestResult({ success: false, message: msg, latency_ms: 0 });
+      showToast('error', 'Error Koneksi DB', msg);
+    } finally {
+      setIsTestingDb(false);
+    }
+  };
+
+  const handleSaveDbConn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dbAlias.trim() || !dbHost.trim() || !dbUser.trim()) {
+      showToast('error', 'Validasi Gagal', 'Harap isi Alias, Host, dan User database.');
+      return;
+    }
+    setIsSavingDb(true);
+    try {
+      const updated = await invoke<DbConnectionConfig[]>('save_db_connection', {
+        conn: {
+          id: editingDbConn?.id || '',
+          alias: dbAlias.trim(),
+          engine: dbEngine,
+          host: dbHost.trim(),
+          port: dbPort || (dbEngine === 'postgres' ? 5432 : 3306),
+          user: dbUser.trim(),
+          password: dbPassword ? dbPassword : (editingDbConn ? '••••••••' : null),
+          database: dbDatabase.trim() || null,
+          tier: dbTier,
+          category: dbCategory.trim() || null,
+          allow_elevated: dbAllowElevated,
+          enabled: editingDbConn ? editingDbConn.enabled !== false : true,
+          description: dbDesc.trim() || null,
+          created_at: editingDbConn?.created_at || ''
+        }
+      });
+      setDbConnections(updated);
+      setShowAddDbModal(false);
+      setEditingDbConn(null);
+      showToast('success', editingDbConn ? 'DB Diperbarui' : 'DB Ditambahkan', `Koneksi '${dbAlias}' berhasil disimpan.`);
+    } catch (err: any) {
+      showToast('error', 'Gagal Simpan DB', err?.toString() || 'Gagal menyimpan koneksi database.');
+    } finally {
+      setIsSavingDb(false);
+    }
+  };
+
+  const handleRemoveDbConn = async (id: string, alias: string) => {
+    if (!confirm(`Hapus koneksi database '${alias}' dari Database Vault HHG?`)) return;
+    try {
+      const updated = await invoke<DbConnectionConfig[]>('remove_db_connection', { id });
+      setDbConnections(updated);
+      showToast('info', 'DB Dihapus', `Koneksi '${alias}' telah dihapus.`);
+    } catch (err: any) {
+      showToast('error', 'Gagal Hapus DB', err?.toString() || 'Gagal menghapus koneksi DB.');
+    }
+  };
+
+  const handleToggleDbEnabled = async (id: string, currentEnabled: boolean) => {
+    try {
+      const updated = await invoke<DbConnectionConfig[]>('toggle_db_connection_enabled', { id, enabled: !currentEnabled });
+      setDbConnections(updated);
+    } catch (err: any) {
+      showToast('error', 'Gagal Ubah Status DB', err?.toString() || 'Gagal mengubah status.');
+    }
+  };
+
+  const handleToggleDbElevation = async (id: string, currentElevated: boolean) => {
+    try {
+      const updated = await invoke<DbConnectionConfig[]>('toggle_db_connection_elevation', { id, allowElevated: !currentElevated });
+      setDbConnections(updated);
+    } catch (err: any) {
+      showToast('error', 'Gagal Ubah Akses DB', err?.toString() || 'Gagal mengubah izin akses.');
+    }
+  };
+
+  const handleToggleGlobalDbMcp = async () => {
+    const nextVal = config.db_mcp_enabled === false;
+    const updated: GlobalConfig = { ...config, db_mcp_enabled: nextVal };
+    setConfig(updated);
+    try {
+      await invoke('save_system_config', { cfg: updated });
+      showToast(
+        nextVal ? 'success' : 'info',
+        nextVal ? 'MCP Database Diaktifkan' : 'MCP Database Dinonaktifkan',
+        nextVal ? 'Koneksi DB aktif kembali diekspos ke IDE sebagai db-gateway.' : 'MCP db-gateway dimatikan total tanpa mengubah status tiap koneksi.'
       );
     } catch (err: any) {
       setConfig(config);
@@ -7188,11 +7400,20 @@ export default function App() {
                         };
                       }
 
+                      const hasActiveDb = dbConnections.length === 0 || dbConnections.some(c => c.enabled !== false);
+                      if (config.db_mcp_enabled !== false && hasActiveDb) {
+                        serversObj["db-gateway"] = {
+                          command: nodePath,
+                          args: [runnerPath, "--server=db-gateway"]
+                        };
+                      }
+
                       (config.mcp_servers || []).filter(s => s.enabled).forEach((s: any) => {
                         const sRaw = (s.name || s.id || "server").toLowerCase();
                         if (sRaw === "mnemosyne" || sRaw.includes("mnemo")) return; // Mnemosyne dihandle otomatis
                         if (sRaw === "remote-ssh" || sRaw === "ssh" || sRaw.includes("remote_ssh")) return; // Remote SSH dihandle otomatis
                         if (sRaw === "mikrotik" || sRaw.includes("mikrotik")) return; // MikroTik dihandle otomatis via RouterOS Vault
+                        if (sRaw === "db-gateway" || sRaw === "db_gateway") return; // DB Gateway dihandle otomatis via Database Vault
 
                         const sName = sRaw.replace(/[^a-z0-9_-]/g, "_");
                         serversObj[sName] = {
@@ -7280,6 +7501,23 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setMcpHubSection('db')}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    mcpHubSection === 'db'
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Database className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Database Vault ({dbConnections.length})</span>
+                  {config.db_mcp_enabled === false && (
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border ${
+                      effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/50' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]'
+                    }`}>OFF</span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setMcpHubSection('ssh_audit');
                     loadSshAuditLogsList(false);
@@ -7340,6 +7578,14 @@ export default function App() {
                     title="Daftarkan router MikroTik baru ke RouterOS Vault"
                   >
                     <Plus className="w-3.5 h-3.5" /> Tambah Router MikroTik
+                  </button>
+                )}
+                {mcpHubSection === 'db' && (
+                  <button
+                    onClick={handleOpenNewDb}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-semibold shadow-sm transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Tambah Database
                   </button>
                 )}
                 {mcpHubSection === 'ssh_audit' && (
@@ -8395,6 +8641,225 @@ export default function App() {
                           </div>
                         </div>
                       ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* KONTEN SUB-SECTION: DATABASE VAULT GATEWAY */}
+            {mcpHubSection === 'db' && (
+              <div className="space-y-4">
+                {showAddDbModal && (
+                  <form onSubmit={handleSaveDbConn} className={`p-5 rounded-2xl space-y-4 border transition-colors ${effectiveTheme === 'dark' ? 'bg-slate-900 border-cyan-500/40 shadow-2xl' : 'bg-white border-slate-200 shadow-xl'}`}>
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                      <div className="flex items-center gap-2">
+                        <Database className="w-5 h-5 text-cyan-400" />
+                        <div>
+                          <h4 className={`text-sm font-bold uppercase tracking-wider ${effectiveTheme === 'dark' ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                            {editingDbConn ? `Edit Koneksi DB: ${editingDbConn.alias}` : 'Tambah Koneksi Database (db-gateway MCP)'}
+                          </h4>
+                          <p className="text-[11px] text-slate-500">
+                            Output compact TSV hemat token, default LIMIT 50, dan READ-ONLY sejati di level DB.
+                          </p>
+                        </div>
+                      </div>
+                      <button type="button" onClick={() => setShowAddDbModal(false)} className="p-1 text-slate-400 hover:text-slate-200">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Alias Koneksi *</label>
+                        <input type="text" required value={dbAlias} onChange={(e) => setDbAlias(e.target.value)} placeholder="misal: simgos-db-prod" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Engine</label>
+                        <select value={dbEngine} onChange={(e: any) => { const eng = e.target.value; setDbEngine(eng); if (!editingDbConn) setDbPort(eng === 'postgres' ? 5432 : 3306); }} className={`w-full px-3 py-2 rounded-lg text-xs border font-semibold ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                          <option value="mysql">MySQL / MariaDB</option>
+                          <option value="postgres">PostgreSQL</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Host / IP *</label>
+                        <input type="text" required value={dbHost} onChange={(e) => setDbHost(e.target.value)} placeholder="172.168.1.4" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Port</label>
+                        <input type="number" value={dbPort} onChange={(e) => setDbPort(parseInt(e.target.value) || (dbEngine === 'postgres' ? 5432 : 3306))} className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Username *</label>
+                        <input type="text" required value={dbUser} onChange={(e) => setDbUser(e.target.value)} placeholder="root / readonly" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Password</label>
+                        <input type="password" value={dbPassword} onChange={(e) => setDbPassword(e.target.value)} placeholder={editingDbConn ? 'Kosongkan jika tidak diubah' : 'Password DB'} className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Default Database (Opsional)</label>
+                        <input type="text" value={dbDatabase} onChange={(e) => setDbDatabase(e.target.value)} placeholder="misal: master / pendaftaran" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Environment Tier</label>
+                        <select value={dbTier} onChange={(e: any) => setDbTier(e.target.value)} className={`w-full px-3 py-2 rounded-lg text-xs border font-semibold ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                          <option value="production">Production (Live DB)</option>
+                          <option value="development">Development (Testing/UAT)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Kategori (Opsional)</label>
+                        <input type="text" list="db-category-presets" value={dbCategory} onChange={(e) => setDbCategory(e.target.value)} placeholder="SIMGOS / Infrastruktur" className={`w-full px-3 py-2 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <datalist id="db-category-presets">
+                          {SSH_CATEGORY_PRESETS.map((p) => <option key={p} value={p} />)}
+                        </datalist>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Deskripsi (Opsional)</label>
+                        <input type="text" value={dbDesc} onChange={(e) => setDbDesc(e.target.value)} placeholder="DB Utama SIMGOSv2" className={`w-full px-3 py-2 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                      </div>
+                      <div className="flex items-center gap-3 pt-4">
+                        <input type="checkbox" id="dbAllowElevated" checked={dbAllowElevated} onChange={(e) => setDbAllowElevated(e.target.checked)} className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500" />
+                        <label htmlFor="dbAllowElevated" className="text-xs text-slate-300 cursor-pointer">
+                          <span className="font-semibold text-amber-300">Izinkan Write / Full SQL</span>
+                          <p className="text-[10px] text-slate-500">Default: READ-ONLY sejati di level DB.</p>
+                        </label>
+                      </div>
+                    </div>
+
+                    {dbTestResult && (
+                      <div className={`p-3 rounded-xl border text-xs font-mono ${dbTestResult.success ? (effectiveTheme === 'dark' ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-300' : 'bg-emerald-50 border-emerald-300 text-emerald-800') : (effectiveTheme === 'dark' ? 'bg-rose-950/40 border-rose-500/50 text-rose-300' : 'bg-rose-50 border-rose-300 text-rose-800')}`}>
+                        <div className="font-bold">{dbTestResult.success ? 'KONEKSI DB VALID' : 'KONEKSI DB GAGAL'} ({dbTestResult.latency_ms}ms)</div>
+                        <div className="text-[11px]">{dbTestResult.message}</div>
+                        {dbTestResult.server_version && <div className="text-[10px] opacity-80">Version: {dbTestResult.server_version}</div>}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+                      <button type="button" onClick={handleTestDbModal} disabled={isTestingDb || isSavingDb} className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold">
+                        {isTestingDb ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5 text-amber-400" />}
+                        {isTestingDb ? 'Menguji...' : 'Uji Koneksi DB'}
+                      </button>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => setShowAddDbModal(false)} className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200">Batal</button>
+                        <button type="submit" disabled={isSavingDb || isTestingDb} className="flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold">
+                          {isSavingDb ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                          {isSavingDb ? 'Menyimpan...' : (editingDbConn ? 'Perbarui DB' : 'Simpan Koneksi DB')}
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+
+                <div className={`p-4 rounded-2xl border transition-all ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-cyan-500/30 shadow-md' : 'bg-white border-slate-200/90 shadow-xs'}`}>
+                  <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Database className="w-4 h-4 text-cyan-400" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+                        Database Vault Gateway ({dbConnections.length} Koneksi)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleToggleGlobalDbMcp}
+                        className={`ml-1 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1.5 ${
+                          config.db_mcp_enabled !== false
+                            ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
+                            : (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${config.db_mcp_enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                        {config.db_mcp_enabled !== false ? 'MCP GLOBAL: AKTIF' : 'MCP GLOBAL: NON-AKTIF'}
+                      </button>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      Akses via MCP: <code className="text-cyan-400 font-bold">db-gateway</code> (Compact TSV • Hemat Token)
+                    </span>
+                  </div>
+
+                  {dbConnections.length === 0 ? (
+                    <div className="p-8 text-center border border-dashed border-cyan-500/30 rounded-xl space-y-3">
+                      <Database className="w-8 h-8 text-cyan-400 mx-auto opacity-60" />
+                      <p className="text-xs text-slate-400">Belum ada koneksi database yang didaftarkan.</p>
+                      <button onClick={handleOpenNewDb} className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-semibold shadow-sm">
+                        + Tambah Database Sekarang
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className={`p-2.5 rounded-xl border flex flex-wrap items-center gap-2 ${effectiveTheme === 'dark' ? 'bg-[#071215]/70 border-slate-800/80' : 'bg-slate-50/90 border-slate-200'}`}>
+                        <div className="relative flex-1 min-w-[180px]">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                          <input type="text" value={dbSearchQuery} onChange={(e) => setDbSearchQuery(e.target.value)} placeholder="Cari alias, host, db, kategori..." className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-700/80 text-slate-200' : 'bg-white border-slate-300 text-slate-900'}`} />
+                        </div>
+                        <select value={dbTierFilter} onChange={(e) => setDbTierFilter(e.target.value)} className={`px-2.5 py-1.5 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-700/80 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
+                          <option value="all">Env: Semua</option>
+                          <option value="production">Production</option>
+                          <option value="development">Development</option>
+                        </select>
+                        <select value={dbCategoryFilter} onChange={(e) => setDbCategoryFilter(e.target.value)} className={`px-2.5 py-1.5 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-700/80 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
+                          <option value="all">Kategori: Semua</option>
+                          {Array.from(new Set(dbConnections.map(c => (c.category || '').trim()).filter(Boolean))).sort().map(cat => (
+                            <option key={cat} value={cat}>{cat}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 ${config.db_mcp_enabled === false ? 'opacity-45 pointer-events-none select-none' : ''}`}>
+                        {dbConnections.filter(c => {
+                          if (dbTierFilter !== 'all' && c.tier !== dbTierFilter) return false;
+                          if (dbCategoryFilter !== 'all' && (c.category || '').trim() !== dbCategoryFilter) return false;
+                          const q = dbSearchQuery.trim().toLowerCase();
+                          if (q) {
+                            const hay = `${c.alias} ${c.host} ${c.database || ''} ${c.category || ''} ${c.description || ''} ${c.engine}`.toLowerCase();
+                            if (!hay.includes(q)) return false;
+                          }
+                          return true;
+                        }).map((c) => (
+                          <div key={c.id} className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between ${effectiveTheme === 'dark' ? (c.enabled !== false ? 'bg-[#0d191c] border-cyan-500/40 ring-1 ring-cyan-500/15' : 'bg-[#071215]/60 border-dashed border-slate-800/80 opacity-60') : (c.enabled !== false ? 'bg-white border-cyan-500/40 shadow-xs' : 'bg-white/80 border-dashed border-slate-300 opacity-65')}`}>
+                            <div>
+                              <div className="flex items-center justify-between mb-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Database className="w-4 h-4 text-cyan-400 shrink-0" />
+                                  <span className={`font-mono text-xs font-bold truncate ${effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'}`}>{c.alias}</span>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase border ${c.tier === 'production' ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]') : (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')}`}>{c.tier}</span>
+                                  <button onClick={() => handleOpenEditDb(c)} className="p-1 text-slate-400 hover:text-cyan-400" title="Edit DB"><Edit3 className="w-3 h-3" /></button>
+                                  <button onClick={() => handleRemoveDbConn(c.id, c.alias)} className="p-1 text-slate-400 hover:text-rose-400" title="Hapus DB"><Trash2 className="w-3 h-3" /></button>
+                                </div>
+                              </div>
+                              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${effectiveTheme === 'dark' ? 'bg-slate-900 text-cyan-300 border-slate-700' : 'bg-cyan-50 text-cyan-700 border-cyan-200'}`}>{c.engine}</span>
+                                <span className={`px-2 py-0.5 rounded text-[11px] font-mono border truncate max-w-full ${effectiveTheme === 'dark' ? 'bg-[#040d10] text-slate-300 border-slate-800' : 'bg-slate-50 text-slate-700 border-slate-200'}`}>
+                                  {c.user}@{c.host}:{c.port}{c.database ? `/${c.database}` : ''}
+                                </span>
+                                {c.category && (
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${effectiveTheme === 'dark' ? 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30' : 'bg-indigo-50 text-indigo-700 border-indigo-200'}`}>
+                                    <Tag className="w-2.5 h-2.5" />{c.category}
+                                  </span>
+                                )}
+                              </div>
+                              {c.description && <div className="text-[10px] text-slate-400 line-clamp-1 mb-2">{c.description}</div>}
+                            </div>
+                            <div className={`pt-2.5 mt-auto border-t flex items-center justify-between gap-1.5 ${effectiveTheme === 'dark' ? 'border-slate-800/60' : 'border-slate-100'}`}>
+                              <button onClick={() => handleToggleDbEnabled(c.id, c.enabled !== false)} className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border flex items-center gap-1.5 ${c.enabled !== false ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]') : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-500 border-slate-800' : 'bg-slate-100 text-slate-500 border-slate-200')}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${c.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                                {c.enabled !== false ? 'AKTIF' : 'NON-AKTIF'}
+                              </button>
+                              <button onClick={() => handleToggleDbElevation(c.id, c.allow_elevated)} disabled={c.enabled === false} className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border disabled:opacity-40 ${c.allow_elevated ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89]') : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800' : 'bg-slate-50 text-slate-600 border-slate-200')}`}>
+                                {c.allow_elevated ? '⚡ FULL' : '🔒 READ-ONLY'}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>

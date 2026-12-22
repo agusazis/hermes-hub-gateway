@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v0.8.96] - 2026-12-22
+
+### Added
+- **Native Database Vault & `db-gateway` MCP (`db_vault.rs`)**: Alternatif ringan pengganti Tabularis MCP untuk **MySQL/MariaDB** dan **PostgreSQL**, berjalan native di backend Rust via bridge internal `http://127.0.0.1:9126/internal/db` (tanpa dependensi Node eksternal).
+- **Optimasi Token AI pada 5 Tool `db_*`**: `db_list_connections` (filter `category`), `db_list_databases`, `db_list_tables` (filter `pattern`), `db_describe_table` (format TSV ultra-ringkas), dan `db_run_query` (compact TSV, default `limit=50`, auto-truncate sel >200 karakter).
+- **Proteksi `READ-ONLY` Sejati**: Mode `READ-ONLY` memblokir query mutasi sekaligus menjalankan `SET SESSION TRANSACTION READ ONLY` (MySQL) / `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` (PostgreSQL).
+- **Tab Database Vault di UI MCP Hub**: Form Tambah/Edit + `Uji Koneksi DB`, saklar global MCP `db-gateway`, filter search/env/kategori, serta toggle status & akses `READ-ONLY`/`FULL`.
+
+---
+
 ## [v0.8.95] - 2026-12-22
 
 ### Fixed

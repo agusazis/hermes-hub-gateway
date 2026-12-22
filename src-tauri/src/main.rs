@@ -12,6 +12,7 @@ mod config;
 mod workspace;
 pub mod ssh_vault;
 pub mod mikrotik_vault;
+pub mod db_vault;
 
 #[tauri::command]
 fn get_system_config() -> config::GlobalConfig {
@@ -149,7 +150,8 @@ fn save_system_config(mut cfg: config::GlobalConfig) -> Result<(), String> {
     let old_cfg = config::load_config();
     let mcp_changed = old_cfg.mcp_servers != cfg.mcp_servers
         || old_cfg.mikrotik_mcp_enabled != cfg.mikrotik_mcp_enabled
-        || old_cfg.remote_ssh_mcp_enabled != cfg.remote_ssh_mcp_enabled;
+        || old_cfg.remote_ssh_mcp_enabled != cfg.remote_ssh_mcp_enabled
+        || old_cfg.db_mcp_enabled != cfg.db_mcp_enabled;
 
     config::save_config(&cfg);
 
@@ -1067,7 +1069,13 @@ async fn main() {
             mikrotik_vault::save_mikrotik_router,
             mikrotik_vault::remove_mikrotik_router,
             mikrotik_vault::toggle_mikrotik_router_enabled,
-            mikrotik_vault::test_mikrotik_connection
+            mikrotik_vault::test_mikrotik_connection,
+            db_vault::list_db_connections,
+            db_vault::save_db_connection,
+            db_vault::remove_db_connection,
+            db_vault::toggle_db_connection_enabled,
+            db_vault::toggle_db_connection_elevation,
+            db_vault::test_db_connection
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hermes Hub Gateway application");
