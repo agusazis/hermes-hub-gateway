@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v0.8.94] - 2026-12-22
+
+### Added
+- **Filter Toolbar Remote SSH Hosts**: Pencarian real-time (alias, IP, user, kategori, deskripsi), filter dropdown Environment (`Production`/`Development`), Status (`Aktif`/`Non-Aktif`), dan Mode Akses (`Read-Only`/`Full`), lengkap dengan tombol `Reset Filter`.
+- **Kategori Host SSH (`category`)**: Field opsional `category` pada `SshHostConfig` (backward-compatible dengan `ssh_hosts.json` lama), input preset/custom di modal Tambah/Edit Host (`SIMGOS`, `Display / IoT`, `Infrastruktur`, `PACS / Medis`, `Dev / Lainnya`), serta pill filter kategori dinamis dengan jumlah host.
+- **Toggle Tampilan Card / List**: Opsi berpindah antara tampilan Grid Kartu dan Tabel Ringkas pada tab Remote SSH Hosts Gateway.
+- **Filter Kategori MCP `ssh_list_hosts`**: Parameter opsional `category` (case-insensitive) pada tool `ssh_list_hosts` dan badge `[Kategori]` pada output.
+
+### Fixed
+- **Preservasi Status `enabled` Saat Edit Host**: `provision_ssh_host` kini mempertahankan status aktif/non-aktif host sebelumnya ketika memperbarui metadata host.
+
+---
+
 ## [v0.8.0] - 2026-10-21
 
 ### Added

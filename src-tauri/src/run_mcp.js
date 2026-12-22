@@ -786,8 +786,13 @@ function getRemoteSshTools() {
   return [
     {
       name: "ssh_list_hosts",
-      description: "[remote-ssh] Melihat daftar seluruh host VM/Server yang terdaftar di HHG (IP, Port, User, Tier: Production/Development, Status Elevasi/Sudo).",
-      inputSchema: { type: "object", properties: {} }
+      description: "[remote-ssh] Melihat daftar seluruh host VM/Server yang terdaftar di HHG (IP, Port, User, Tier: Production/Development, Status Elevasi/Sudo, Kategori).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          category: { type: "string", description: "Filter opsional berdasarkan kategori host (case-insensitive, misal: 'SIMGOS', 'Display / IoT')." }
+        }
+      }
     },
     {
       name: "ssh_run_command",
@@ -1950,19 +1955,27 @@ rl.on("line", async (line) => {
         }
       } else if (toolName === "ssh_list_hosts" || toolName === "remote-ssh_ssh_list_hosts" || toolName === "ssh_ssh_list_hosts") {
         const allHosts = loadSshHosts();
-        const hosts = allHosts.filter(h => h.enabled !== false);
+        const categoryFilter = typeof toolArgs?.category === "string" ? toolArgs.category.trim().toLowerCase() : "";
+        let hosts = allHosts.filter(h => h.enabled !== false);
+        if (categoryFilter) {
+          hosts = hosts.filter(h => (h.category || "").toLowerCase().includes(categoryFilter));
+        }
         if (hosts.length === 0) {
+          const emptyMsg = categoryFilter
+            ? `Tidak ada host remote SSH aktif dengan kategori yang cocok dengan '${toolArgs.category}'.`
+            : (allHosts.length > 0 ? "Seluruh host remote SSH terdaftar saat ini dalam status NON-AKTIF di HHG. Aktifkan host melalui toggle di HHG." : "Belum ada host remote SSH yang terdaftar di HHG. Daftarkan host terlebih dahulu via UI HHG (MCP Hub -> Pasang Remote SSH Host).");
           sendResponse({
             jsonrpc: "2.0",
             id: id,
-            result: { content: [{ type: "text", text: allHosts.length > 0 ? "Seluruh host remote SSH terdaftar saat ini dalam status NON-AKTIF di HHG. Aktifkan host melalui toggle di HHG." : "Belum ada host remote SSH yang terdaftar di HHG. Daftarkan host terlebih dahulu via UI HHG (MCP Hub -> Pasang Remote SSH Host)." }] }
+            result: { content: [{ type: "text", text: emptyMsg }] }
           });
         } else {
-          let report = "HOSTS (remote-ssh):\n";
+          let report = categoryFilter ? `HOSTS (remote-ssh | kategori: ${toolArgs.category}):\n` : "HOSTS (remote-ssh):\n";
           for (const h of hosts) {
             const tier = (h.tier || 'dev').toUpperCase().slice(0, 4);
             const mode = h.allow_elevated ? 'FULL' : 'READONLY';
-            report += `• ${h.alias} | ${h.user}@${h.host}:${h.port} | ${tier} | ${mode}${h.description ? ` | ${h.description}` : ''}\n`;
+            const cat = h.category ? ` | [${h.category}]` : '';
+            report += `• ${h.alias} | ${h.user}@${h.host}:${h.port} | ${tier} | ${mode}${cat}${h.description ? ` | ${h.description}` : ''}\n`;
           }
           sendResponse({
             jsonrpc: "2.0",

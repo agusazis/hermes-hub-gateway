@@ -16,6 +16,8 @@ pub struct SshHostConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub description: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
     pub created_at: String,
 }
 
@@ -208,6 +210,7 @@ pub async fn provision_ssh_host(
     tier: Option<String>,
     allow_elevated: Option<bool>,
     description: Option<String>,
+    category: Option<String>,
 ) -> Result<Vec<SshHostConfig>, String> {
     let clean_alias = alias.trim().replace(|c: char| !c.is_alphanumeric() && c != '_' && c != '-', "_");
     if clean_alias.is_empty() {
@@ -224,6 +227,10 @@ pub async fn provision_ssh_host(
     let ssh_port = port.unwrap_or(22);
     let host_tier = tier.unwrap_or_else(|| "development".into()).to_lowercase();
     let is_elevated = allow_elevated.unwrap_or(false);
+    let host_category = category.and_then(|c| {
+        let t = c.trim().to_string();
+        if t.is_empty() { None } else { Some(t) }
+    });
 
     let vault_dir = get_ssh_vault_dir();
     let keys_dir = vault_dir.join("ssh_keys");
@@ -311,6 +318,13 @@ pub async fn provision_ssh_host(
     let mut hosts = load_ssh_hosts();
     let host_id = format!("ssh_{}", clean_alias);
 
+    // Preserve previous enabled state if editing existing host
+    let prev_enabled = hosts
+        .iter()
+        .find(|h| h.alias == clean_alias || h.id == host_id)
+        .map(|h| h.enabled)
+        .unwrap_or(true);
+
     // Hapus entry lama jika alias sama
     hosts.retain(|h| h.alias != clean_alias && h.id != host_id);
 
@@ -324,8 +338,9 @@ pub async fn provision_ssh_host(
         tier: host_tier,
         key_path: priv_key_file.to_string_lossy().replace('\\', "/"),
         allow_elevated: is_elevated,
-        enabled: true,
+        enabled: prev_enabled,
         description,
+        category: host_category,
         created_at: now_str,
     });
 
