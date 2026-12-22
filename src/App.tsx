@@ -7,6 +7,8 @@ import { ResourceCollection } from '@/components/ui/resource-collection';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { MasterDetailLayout } from '@/components/ui/master-detail-layout';
 import { 
   Shield, Server, FolderKanban, Terminal, RefreshCw, CheckCircle2, 
   Plus, Settings, Database, Cpu, Check, AlertCircle, ArrowUpRight, Info,
@@ -374,6 +376,9 @@ export default function App() {
   const [mcpAuditLimit] = useState<number>(0);
   const [mcpAuditPage, setMcpAuditPage] = useState<number>(1);
   const [mcpAuditPageSize, setMcpAuditPageSize] = useState<number>(25);
+  const [mcpAuditDatePreset, setMcpAuditDatePreset] = useState<'all' | 'today' | '7d' | '30d' | 'custom'>('all');
+  const [mcpAuditDateFrom, setMcpAuditDateFrom] = useState<string>('');
+  const [mcpAuditDateTo, setMcpAuditDateTo] = useState<string>('');
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<SshAuditLogEntry | null>(null);
 
   const handleOpenAuditLogsFolder = async () => {
@@ -403,6 +408,12 @@ export default function App() {
   const [logFilterQuery, setLogFilterQuery] = useState<string>('');
   const [logFilterWorkspace, setLogFilterWorkspace] = useState<string>('all');
   const [logFilterAuthor, setLogFilterAuthor] = useState<string>('profile');
+  const [logFilterType, setLogFilterType] = useState<'all' | 'memory' | 'skill'>('all');
+  const [logDatePreset, setLogDatePreset] = useState<'all' | 'today' | '7d' | '30d' | 'custom'>('all');
+  const [logDateFrom, setLogDateFrom] = useState<string>('');
+  const [logDateTo, setLogDateTo] = useState<string>('');
+  const [logPage, setLogPage] = useState<number>(1);
+  const [logPageSize, setLogPageSize] = useState<number>(15);
   // Helper membuat icon tray dengan badge angka merah dinamis (Dynamic Canvas Icon Generator)
   const generateTrayBadgeIcon = async (count: number): Promise<{ rgba: number[]; width: number; height: number } | null> => {
     try {
@@ -506,6 +517,7 @@ export default function App() {
   const [lastReadFeedCount, setLastReadFeedCount] = useState<number>(0);
   const [unreadEvolutionCount, setUnreadEvolutionCount] = useState<number>(0);
   const [wsSearchQuery, setWsSearchQuery] = useState<string>('');
+  const [mcpServerSearchQuery, setMcpServerSearchQuery] = useState<string>('');
   const [testingMcpIndex, setTestingMcpIndex] = useState<number | null>(null);
   const [testingAllMcp, setTestingAllMcp] = useState<boolean>(false);
   const DEFAULT_MCP_CATALOG: Record<string, { name: string; desc: string; enabled: boolean }[]> = {
@@ -5513,8 +5525,35 @@ export default function App() {
     return list;
   }, [config.mcp_servers, sshAuditLogs]);
 
+  const toWitaDateKey = (input?: string | number | Date): string | null => {
+    if (!input) return null;
+    const d = new Date(input);
+    if (isNaN(d.getTime())) return null;
+    return new Date(d.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  };
+
   const filteredAuditLogs = useMemo(() => {
+    let fromKey: string | null = null;
+    let toKey: string | null = null;
+    if (mcpAuditDatePreset === 'custom') {
+      fromKey = mcpAuditDateFrom || null;
+      toKey = mcpAuditDateTo || null;
+    } else if (mcpAuditDatePreset !== 'all') {
+      const nowWitaMs = Date.now() + 8 * 60 * 60 * 1000;
+      const todayKey = new Date(nowWitaMs).toISOString().slice(0, 10);
+      toKey = todayKey;
+      const daysBack = mcpAuditDatePreset === 'today' ? 0 : mcpAuditDatePreset === '7d' ? 6 : 29;
+      fromKey = new Date(nowWitaMs - daysBack * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    }
+
     return sshAuditLogs.filter((entry) => {
+      if (fromKey || toKey) {
+        const entryDateKey = toWitaDateKey(entry.timestamp);
+        if (!entryDateKey) return false;
+        if (fromKey && entryDateKey < fromKey) return false;
+        if (toKey && entryDateKey > toKey) return false;
+      }
+
       if (mcpAuditTargetFilter !== 'all') {
         const q = mcpAuditTargetFilter.toLowerCase();
         const sid = (entry.server_id || '').toLowerCase();
@@ -5549,7 +5588,95 @@ export default function App() {
         entry.status.toLowerCase().includes(q)
       );
     });
-  }, [sshAuditLogs, mcpAuditTargetFilter, mcpAuditStatusFilter, sshAuditFilter]);
+  }, [sshAuditLogs, mcpAuditTargetFilter, mcpAuditStatusFilter, sshAuditFilter, mcpAuditDatePreset, mcpAuditDateFrom, mcpAuditDateTo]);
+
+  const hasActiveAuditFilters =
+    mcpAuditTargetFilter !== 'all' ||
+    mcpAuditStatusFilter !== 'all' ||
+    sshAuditFilter.trim() !== '' ||
+    mcpAuditDatePreset !== 'all' ||
+    mcpAuditDateFrom !== '' ||
+    mcpAuditDateTo !== '';
+
+  const handleResetAuditFilters = () => {
+    setMcpAuditTargetFilter('all');
+    setMcpAuditStatusFilter('all');
+    setSshAuditFilter('');
+    setMcpAuditDatePreset('all');
+    setMcpAuditDateFrom('');
+    setMcpAuditDateTo('');
+  };
+
+  const filteredEvolutionFeed = useMemo(() => {
+    let fromKey: string | null = null;
+    let toKey: string | null = null;
+    if (logDatePreset === 'custom') {
+      fromKey = logDateFrom || null;
+      toKey = logDateTo || null;
+    } else if (logDatePreset !== 'all') {
+      const nowWitaMs = Date.now() + 8 * 60 * 60 * 1000;
+      const todayKey = new Date(nowWitaMs).toISOString().slice(0, 10);
+      toKey = todayKey;
+      const daysBack = logDatePreset === 'today' ? 0 : logDatePreset === '7d' ? 6 : 29;
+      fromKey = new Date(nowWitaMs - daysBack * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    }
+
+    return evolutionFeed.filter((ev) => {
+      if (logFilterWorkspace !== 'all' && ev.workspace_id !== logFilterWorkspace) return false;
+      if (logFilterAuthor === 'profile') {
+        const myProfile = (config.active_profile || 'default').toLowerCase();
+        if ((ev.author || '').toLowerCase() !== myProfile) return false;
+      } else if (logFilterAuthor !== 'all') {
+        if (ev.author !== logFilterAuthor) return false;
+      }
+      if (logFilterType !== 'all' && ev.type !== logFilterType) return false;
+      if (fromKey || toKey) {
+        const entryDateKey = toWitaDateKey(ev.timestamp);
+        if (!entryDateKey) return false;
+        if (fromKey && entryDateKey < fromKey) return false;
+        if (toKey && entryDateKey > toKey) return false;
+      }
+      const q = (logFilterQuery || '').trim().toLowerCase();
+      if (!q) return true;
+      return (
+        (ev.title || '').toLowerCase().includes(q) ||
+        (ev.content || '').toLowerCase().includes(q) ||
+        (ev.author || '').toLowerCase().includes(q) ||
+        (ev.target || '').toLowerCase().includes(q)
+      );
+    });
+  }, [evolutionFeed, logFilterWorkspace, logFilterAuthor, logFilterType, logDatePreset, logDateFrom, logDateTo, logFilterQuery, config.active_profile]);
+
+  const totalLogPages = Math.max(1, Math.ceil(filteredEvolutionFeed.length / logPageSize));
+  const safeLogPage = Math.min(logPage, totalLogPages);
+  const paginatedEvolutionFeed = useMemo(() => {
+    const start = (safeLogPage - 1) * logPageSize;
+    return filteredEvolutionFeed.slice(start, start + logPageSize);
+  }, [filteredEvolutionFeed, safeLogPage, logPageSize]);
+
+  const hasActiveLogFilters =
+    logFilterQuery.trim() !== '' ||
+    logFilterWorkspace !== 'all' ||
+    logFilterAuthor !== 'profile' ||
+    logFilterType !== 'all' ||
+    logDatePreset !== 'all' ||
+    logDateFrom !== '' ||
+    logDateTo !== '';
+
+  const handleResetLogFilters = () => {
+    setLogFilterQuery('');
+    setLogFilterWorkspace('all');
+    setLogFilterAuthor('profile');
+    setLogFilterType('all');
+    setLogDatePreset('all');
+    setLogDateFrom('');
+    setLogDateTo('');
+  };
+
+  useEffect(() => {
+    setLogPage(1);
+    setSelectedLogIndex(0);
+  }, [logFilterQuery, logFilterAuthor, logFilterWorkspace, logFilterType, logDatePreset, logDateFrom, logDateTo, logPageSize]);
 
   const totalAuditPages = Math.max(1, Math.ceil(filteredAuditLogs.length / mcpAuditPageSize));
   const safeAuditPage = Math.min(mcpAuditPage, totalAuditPages);
@@ -5563,7 +5690,7 @@ export default function App() {
 
   useEffect(() => {
     setMcpAuditPage(1);
-  }, [sshAuditFilter, mcpAuditTargetFilter, mcpAuditStatusFilter, mcpAuditLimit, mcpAuditPageSize]);
+  }, [sshAuditFilter, mcpAuditTargetFilter, mcpAuditStatusFilter, mcpAuditLimit, mcpAuditPageSize, mcpAuditDatePreset, mcpAuditDateFrom, mcpAuditDateTo]);
 
   const sshCategoryStats = useMemo(() => {
     const counts = new Map<string, number>();
@@ -7498,110 +7625,107 @@ export default function App() {
             )}
 
             {/* Split-Pane Hierarchy: Panel Kiri (Daftar Workspaces) + Panel Kanan (Detail Struktur Project) */}
-            <div className="grid grid-cols-12 gap-5 min-h-[520px]">
-              {/* Panel Kiri (Col 4): List Workspaces */}
-              <div className={`col-span-4 border rounded-2xl p-3.5 space-y-3 flex flex-col max-h-[580px] transition-colors ${effectiveTheme === "dark" ? "bg-slate-900/40 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
-                  <input 
-                    type="text" 
-                    placeholder="Cari workspace..." 
-                    value={wsSearchQuery}
-                    onChange={(e) => setWsSearchQuery(e.target.value)}
-                    className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs font-mono focus:outline-none transition-colors ${
-                      effectiveTheme === 'dark'
-                        ? 'bg-slate-950 border border-slate-800 text-cyan-300 focus:border-cyan-500/50'
-                        : 'bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-500 shadow-xs'
+            <MasterDetailLayout
+              items={config.workspaces.filter(
+                (w) =>
+                  w.name.toLowerCase().includes(wsSearchQuery.toLowerCase()) ||
+                  w.target_path.toLowerCase().includes(wsSearchQuery.toLowerCase())
+              )}
+              getItemKey={(ws) => ws.id}
+              searchQuery={wsSearchQuery}
+              onSearchQueryChange={setWsSearchQuery}
+              searchPlaceholder="Cari workspace..."
+              listHeaderLeft={
+                <span>
+                  Daftar Workspaces ({config.workspaces.filter((w) => w.enabled !== false).length}/{config.workspaces.length} Aktif)
+                </span>
+              }
+              listHeaderRight={<span>Status</span>}
+              emptyListMessage="Tidak ada workspace yang cocok dengan pencarian."
+              renderItem={(ws) => {
+                const isSelected = config.active_workspace_id === ws.id;
+                const isEnabled = ws.enabled !== false;
+                return (
+                  <div
+                    onClick={() => {
+                      const updated = { ...config, active_workspace_id: ws.id };
+                      setConfig(updated);
+                      invoke("save_system_config", { cfg: updated });
+                      loadWorkspaceSkills(ws.id);
+                    }}
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                      isSelected
+                        ? effectiveTheme === 'dark'
+                          ? "bg-cyan-500/10 border-cyan-500/40 shadow-sm"
+                          : "bg-cyan-50/80 border-cyan-400/60 shadow-sm"
+                        : "bg-muted/40 border-border hover:bg-muted/80"
                     }`}
-                  />
-                </div>
-
-                <div className="text-[10px] font-mono uppercase text-slate-500 px-1 flex items-center justify-between">
-                  <span>Daftar Workspaces ({config.workspaces.filter(w => w.enabled !== false).length}/{config.workspaces.length} Aktif)</span>
-                  <span>Status</span>
-                </div>
-
-                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                  {config.workspaces
-                    .filter(w => w.name.toLowerCase().includes(wsSearchQuery.toLowerCase()) || w.target_path.toLowerCase().includes(wsSearchQuery.toLowerCase()))
-                    .map((ws) => {
-                      const isSelected = config.active_workspace_id === ws.id;
-                      const isEnabled = ws.enabled !== false;
-                      return (
-                        <div 
-                          key={ws.id}
-                          onClick={() => {
-                            const updated = { ...config, active_workspace_id: ws.id };
-                            setConfig(updated);
-                            invoke("save_system_config", { cfg: updated });
-                            loadWorkspaceSkills(ws.id);
-                          }}
-                          className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                            isSelected 
-                              ? (effectiveTheme === 'dark' ? "bg-cyan-500/10 border-cyan-500/40 shadow-sm" : "bg-cyan-50/80 border-cyan-400/60 shadow-sm")
-                              : (effectiveTheme === 'dark' ? "bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200" : "bg-slate-50/70 border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900")
-                          }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`font-mono text-xs font-bold truncate ${
+                          isSelected
+                            ? effectiveTheme === 'dark'
+                              ? "text-cyan-300 font-extrabold"
+                              : "text-cyan-900 font-extrabold"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {ws.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const nextWorkspaces = config.workspaces.map((item) =>
+                            item.id === ws.id ? { ...item, enabled: !(item.enabled !== false) } : item
+                          );
+                          const updated = { ...config, workspaces: nextWorkspaces };
+                          setConfig(updated);
+                          invoke("save_system_config", { cfg: updated });
+                        }}
+                        title={
+                          isEnabled
+                            ? "Nonaktifkan workspace ini dari sesi paralel"
+                            : "Aktifkan workspace ini untuk sesi paralel"
+                        }
+                        className={`text-[10px] font-mono px-2 py-0.5 rounded-md border transition-colors ${
+                          isEnabled
+                            ? "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20"
+                            : "text-muted-foreground bg-muted border-border hover:text-foreground"
+                        }`}
+                      >
+                        {isEnabled ? "ACTIVE" : "PAUSED"}
+                      </button>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground truncate font-mono">
+                      {ws.target_path}
+                    </div>
+                    <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-border/60 text-[10px] text-muted-foreground">
+                      <span>
+                        ID: {ws.id} • {ws.git_target?.repo_url ? "Git Remote" : "Lokal"}
+                      </span>
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={() => handleOpenEditWs(config.workspaces.findIndex((w) => w.id === ws.id))}
+                          className="p-1 hover:text-cyan-500 text-muted-foreground transition-colors"
+                          title="Edit Workspace"
                         >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className={`font-mono text-xs font-bold truncate ${
-                          isSelected 
-                            ? (effectiveTheme === 'dark' ? "text-cyan-300 font-extrabold" : "text-cyan-900 font-extrabold") 
-                            : (effectiveTheme === 'dark' ? "text-slate-200" : "text-slate-800")
-                        }`}>
-                              {ws.name}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const nextWorkspaces = config.workspaces.map(item =>
-                                  item.id === ws.id ? { ...item, enabled: !(item.enabled !== false) } : item
-                                );
-                                const updated = { ...config, workspaces: nextWorkspaces };
-                                setConfig(updated);
-                                invoke("save_system_config", { cfg: updated });
-                              }}
-                              title={isEnabled ? "Nonaktifkan workspace ini dari sesi paralel" : "Aktifkan workspace ini untuk sesi paralel"}
-                              className={`text-[10px] font-mono px-2 py-0.5 rounded-md border transition-colors ${
-                                isEnabled
-                                  ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20"
-                                  : "text-slate-500 bg-slate-950/60 border-slate-700 hover:text-slate-300"
-                              }`}
-                            >
-                              {isEnabled ? "ACTIVE" : "PAUSED"}
-                            </button>
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate font-mono">
-                            {ws.target_path}
-                          </div>
-                          <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-200 dark:border-slate-800/60 text-[10px] text-slate-500">
-                            <span>ID: {ws.id} • {ws.git_target?.repo_url ? "Git Remote" : "Lokal"}</span>
-                            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                              <button
-                                onClick={() => handleOpenEditWs(config.workspaces.findIndex(w => w.id === ws.id))}
-                                className="p-1 hover:text-cyan-400 text-slate-400 transition-colors"
-                                title="Edit Workspace"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => handleDeleteWorkspace(config.workspaces.findIndex(w => w.id === ws.id))}
-                                className="p-1 hover:text-rose-400 text-slate-500 transition-colors"
-                                title="Hapus Workspace"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-
-              {/* Panel Kanan (Col 8): Detail Konfigurasi & Berkas Hirarki Workspace */}
-              <div className={`col-span-8 border rounded-2xl p-5 flex flex-col justify-between transition-colors ${effectiveTheme === "dark" ? "bg-slate-900/50 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
-                {(() => {
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteWorkspace(config.workspaces.findIndex((w) => w.id === ws.id))}
+                          className="p-1 hover:text-rose-500 text-muted-foreground transition-colors"
+                          title="Hapus Workspace"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }}
+              detailContent={(() => {
                   const currentWs = config.workspaces.find(w => w.id === config.active_workspace_id) || config.workspaces[0];
                   if (!currentWs) return null;
 
@@ -7848,8 +7972,7 @@ export default function App() {
                     </div>
                   );
                 })()}
-              </div>
-            </div>
+            />
           </div>
         )}
 
@@ -9451,6 +9574,63 @@ export default function App() {
                         <option value="failed">Failed / Blocked</option>
                       </select>
                     </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500 font-semibold shrink-0">Periode:</span>
+                      <select
+                        value={mcpAuditDatePreset}
+                        onChange={(e) => {
+                          const val = e.target.value as 'all' | 'today' | '7d' | '30d' | 'custom';
+                          setMcpAuditDatePreset(val);
+                          if (val !== 'custom') {
+                            setMcpAuditDateFrom('');
+                            setMcpAuditDateTo('');
+                          }
+                        }}
+                        className={`px-3 py-1 rounded-full text-xs font-semibold border focus:outline-none transition-colors cursor-pointer ${
+                          effectiveTheme === "dark"
+                            ? "bg-[#0d191c] text-slate-200 border-slate-700 hover:border-slate-600"
+                            : "bg-white text-slate-700 border-slate-200 shadow-xs hover:border-slate-300"
+                        }`}
+                        title="Filter riwayat berdasarkan rentang tanggal (WITA)"
+                      >
+                        <option value="all">Semua Tanggal</option>
+                        <option value="today">Hari Ini</option>
+                        <option value="7d">7 Hari Terakhir</option>
+                        <option value="30d">30 Hari Terakhir</option>
+                        <option value="custom">Custom Range</option>
+                      </select>
+                      {mcpAuditDatePreset === 'custom' && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="date"
+                            value={mcpAuditDateFrom}
+                            onChange={(e) => setMcpAuditDateFrom(e.target.value)}
+                            className="h-7 px-2 rounded-lg text-[11px] font-mono border border-input bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                            title="Tanggal mulai (WITA)"
+                          />
+                          <span className="text-muted-foreground">–</span>
+                          <input
+                            type="date"
+                            value={mcpAuditDateTo}
+                            onChange={(e) => setMcpAuditDateTo(e.target.value)}
+                            className="h-7 px-2 rounded-lg text-[11px] font-mono border border-input bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                            title="Tanggal akhir (WITA)"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {hasActiveAuditFilters && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={handleResetAuditFilters}
+                        className="text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100 dark:text-amber-300 dark:border-amber-500/40 dark:bg-amber-500/10 dark:hover:bg-amber-500/20"
+                      >
+                        Reset Filter
+                      </Button>
+                    )}
                   </div>
 
                   <div className="text-[11px] font-mono text-slate-500">
@@ -10007,103 +10187,104 @@ export default function App() {
             )}
 
             {/* Split-Pane: Sidebar Server List (Left) + Detailed Vertical Tools Table (Right) */}
-            <div className="grid grid-cols-12 gap-5 min-h-[520px]">
-              {/* Left Column: Server Cards List */}
-              <div className={`col-span-4 space-y-2 border rounded-2xl p-3 max-h-[580px] overflow-y-auto transition-colors ${
-                effectiveTheme === 'dark'
-                  ? 'bg-slate-900/40 border-slate-800/80'
-                  : 'bg-white border-slate-200 shadow-sm'
-              }`}>
-                <div className="text-[10px] font-mono uppercase text-slate-500 px-2 py-1 flex items-center justify-between">
-                  <span>Server MCP</span>
-                  <span>Tools Aktif</span>
-                </div>
-
-                {config.mcp_servers.map((mcp, idx) => {
-                  const tools = mcpToolsDiscovery[mcp.name] || [];
-                  const activeCount = tools.filter(t => t.enabled).length;
-                  const isSelected = selectedMcpName === mcp.name;
-
+            <MasterDetailLayout
+              items={config.mcp_servers
+                .map((mcp, idx) => ({ mcp, idx }))
+                .filter(({ mcp }) => {
+                  const q = mcpServerSearchQuery.trim().toLowerCase();
+                  if (!q) return true;
                   return (
-                    <div 
-                      key={mcp.name}
-                      onClick={() => handleSelectMcpServer(mcp, idx)}
-                      className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all duration-200 ${
-                        effectiveTheme === 'dark'
-                          ? mcp.enabled
-                            ? isSelected
-                              ? 'bg-[#0d191c] border-cyan-400 shadow-[0_4px_20px_-4px_rgba(6,182,212,0.3)] ring-2 ring-cyan-400/40'
-                              : 'bg-[#0d191c] border-emerald-500/50 hover:border-emerald-400 shadow-[0_4px_16px_-4px_rgba(34,197,94,0.22)] ring-1 ring-emerald-500/20'
-                            : 'bg-[#071215]/60 border-dashed border-slate-800/80 opacity-60 hover:opacity-90'
-                          : mcp.enabled
-                          ? isSelected
-                            ? 'bg-white border-cyan-500 shadow-[0_2px_12px_rgba(6,182,212,0.18)] ring-2 ring-cyan-400/40'
-                            : 'bg-white border-emerald-500/50 hover:border-emerald-500 shadow-[0_2px_8px_rgba(16,185,129,0.12)] ring-1 ring-emerald-400/20'
-                          : 'bg-white/80 border-dashed border-slate-300 opacity-65 hover:opacity-95 shadow-xs'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className={`font-mono text-xs font-bold truncate ${
-                          isSelected 
-                            ? (effectiveTheme === 'dark' ? "text-cyan-300 font-extrabold" : "text-cyan-900 font-extrabold") 
-                            : (effectiveTheme === 'dark' ? "text-slate-200" : "text-slate-800")
-                        }`}>
-                          {mcp.name}
-                        </span>
-                        <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${
-                          effectiveTheme === 'dark'
-                            ? "text-slate-400 bg-slate-950 border-slate-800"
-                            : "text-slate-600 bg-slate-100 border-slate-200"
-                        }`}>
-                          {tools.length > 0 ? `${activeCount}/${tools.length}` : (mcp.enabled ? "Active" : "Off")}
-                        </span>
-                      </div>
-                      <div className={`text-[10px] line-clamp-1 leading-snug ${
-                        effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'
-                      }`}>
-                        {mcp.description}
-                      </div>
-                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-800/60 text-[10px]">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleMcp(idx);
-                          }}
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1.5 ${
-                            mcp.enabled
-                              ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
-                              : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200')
-                          }`}
-                          title="Klik untuk mengaktifkan / menonaktifkan server MCP ini"
-                        >
-                          <Power className="w-2.5 h-2.5" />
-                          {mcp.enabled ? "AKTIF" : "NON-AKTIF"}
-                        </button>
-                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={() => handleOpenEditMcp(idx)}
-                            className="p-1 hover:text-cyan-300 text-slate-400 transition-colors"
-                            title="Edit Server"
-                          >
-                            <Edit3 className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteMcp(idx)}
-                            className="p-1 hover:text-rose-400 text-slate-500 transition-colors"
-                            title="Hapus Server"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+                    mcp.name.toLowerCase().includes(q) ||
+                    (mcp.description || '').toLowerCase().includes(q)
                   );
                 })}
-              </div>
+              getItemKey={({ mcp }) => mcp.name}
+              searchQuery={mcpServerSearchQuery}
+              onSearchQueryChange={setMcpServerSearchQuery}
+              searchPlaceholder="Cari server MCP..."
+              listHeaderLeft={<span>Server MCP ({config.mcp_servers.length})</span>}
+              listHeaderRight={<span>Tools Aktif</span>}
+              emptyListMessage="Tidak ada server MCP yang cocok dengan pencarian."
+              renderItem={({ mcp, idx }) => {
+                const tools = mcpToolsDiscovery[mcp.name] || [];
+                const activeCount = tools.filter((t) => t.enabled).length;
+                const isSelected = selectedMcpName === mcp.name;
 
-              {/* Right Column: Active MCP Details & Vertical Scrollable Tools List */}
-              <div className={`col-span-8 border rounded-2xl p-5 flex flex-col justify-between transition-colors ${effectiveTheme === "dark" ? "bg-slate-900/50 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
-                {(() => {
+                return (
+                  <div
+                    onClick={() => handleSelectMcpServer(mcp, idx)}
+                    className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all duration-200 ${
+                      effectiveTheme === 'dark'
+                        ? mcp.enabled
+                          ? isSelected
+                            ? 'bg-[#0d191c] border-cyan-400 shadow-[0_4px_20px_-4px_rgba(6,182,212,0.3)] ring-2 ring-cyan-400/40'
+                            : 'bg-[#0d191c] border-emerald-500/50 hover:border-emerald-400 shadow-[0_4px_16px_-4px_rgba(34,197,94,0.22)] ring-1 ring-emerald-500/20'
+                          : 'bg-[#071215]/60 border-dashed border-slate-800/80 opacity-60 hover:opacity-90'
+                        : mcp.enabled
+                        ? isSelected
+                          ? 'bg-white border-cyan-500 shadow-[0_2px_12px_rgba(6,182,212,0.18)] ring-2 ring-cyan-400/40'
+                          : 'bg-white border-emerald-500/50 hover:border-emerald-500 shadow-[0_2px_8px_rgba(16,185,129,0.12)] ring-1 ring-emerald-400/20'
+                        : 'bg-white/80 border-dashed border-slate-300 opacity-65 hover:opacity-95 shadow-xs'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`font-mono text-xs font-bold truncate ${
+                          isSelected
+                            ? effectiveTheme === 'dark'
+                              ? "text-cyan-300 font-extrabold"
+                              : "text-cyan-900 font-extrabold"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {mcp.name}
+                      </span>
+                      <span className="text-[11px] font-mono px-2 py-0.5 rounded-md border border-border bg-muted text-muted-foreground">
+                        {tools.length > 0 ? `${activeCount}/${tools.length}` : mcp.enabled ? "Active" : "Off"}
+                      </span>
+                    </div>
+                    <div className="text-[10px] line-clamp-1 leading-snug text-muted-foreground">
+                      {mcp.description}
+                    </div>
+                    <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-border/60 text-[10px]">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleMcp(idx);
+                        }}
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1.5 ${
+                          mcp.enabled
+                            ? effectiveTheme === 'dark'
+                              ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]'
+                              : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]'
+                            : 'bg-muted text-muted-foreground border-border hover:text-foreground'
+                        }`}
+                        title="Klik untuk mengaktifkan / menonaktifkan server MCP ini"
+                      >
+                        <Power className="w-2.5 h-2.5" />
+                        {mcp.enabled ? "AKTIF" : "NON-AKTIF"}
+                      </button>
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={() => handleOpenEditMcp(idx)}
+                          className="p-1 hover:text-cyan-500 text-muted-foreground transition-colors"
+                          title="Edit Server"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteMcp(idx)}
+                          className="p-1 hover:text-rose-500 text-muted-foreground transition-colors"
+                          title="Hapus Server"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }}
+              detailContent={(() => {
                   const currentMcpIdx = config.mcp_servers.findIndex(m => m.name === selectedMcpName);
                   const currentMcp = config.mcp_servers[currentMcpIdx] || config.mcp_servers[0];
                   if (!currentMcp) return null;
@@ -10241,8 +10422,7 @@ export default function App() {
                     </div>
                   );
                 })()}
-              </div>
-            </div>
+            />
           </div>
         )}
       </div>
@@ -10621,34 +10801,28 @@ export default function App() {
         {activeTab === "logs" && (
           <div className="space-y-4">
             {/* Top Toolbar */}
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
-                  <span className={`text-xs font-semibold flex items-center gap-1.5 ${effectiveTheme === "dark" ? "text-white" : "text-slate-900"}`}>
+                  <span className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
                     <Terminal className="w-4 h-4 text-cyan-500" /> Watcher Telemetry & Evolution Feed
                   </span>
-                  {unreadEvolutionCount > 0 ? (
-                    <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      {unreadEvolutionCount} Baru
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-400 border border-slate-700">
-                      Semua Sudah Dibaca
-                    </span>
-                  )}
+                  <Badge variant={unreadEvolutionCount > 0 ? 'success' : 'secondary'}>
+                    {unreadEvolutionCount > 0 ? `${unreadEvolutionCount} Baru` : 'Semua Sudah Dibaca'}
+                  </Badge>
                 </div>
-                <p className="text-[11px] text-slate-400">
-                  Total <b>{evolutionFeed.length} event pembelajaran</b> (Mnemosyne & GitLab Skills) identik dengan notifikasi Telegram.
+                <p className="text-[11px] text-muted-foreground">
+                  Menampilkan <b>{filteredEvolutionFeed.length}</b> dari <b>{evolutionFeed.length} event pembelajaran</b> (Mnemosyne & GitLab Skills) identik dengan notifikasi Telegram.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Filter Author */}
-                <div className="flex items-center gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-800">
-                  <span className="text-[10px] text-slate-400 font-mono px-1">Author:</span>
+                <div className="flex items-center gap-1.5 bg-card px-2 py-1 rounded-xl border border-border">
+                  <span className="text-[10px] text-muted-foreground font-mono">Author:</span>
                   <select
                     value={logFilterAuthor}
                     onChange={(e) => setLogFilterAuthor(e.target.value)}
-                    className="bg-slate-950 text-amber-300 text-xs font-mono rounded-lg px-2 py-1 border border-slate-800 focus:outline-none"
+                    className="bg-transparent text-foreground text-xs font-mono rounded focus:outline-none cursor-pointer"
                   >
                     <option value="profile">
                       Profil Aktif ({config.active_profile || 'default'})
@@ -10664,12 +10838,12 @@ export default function App() {
                 </div>
 
                 {/* Filter Workspace */}
-                <div className="flex items-center gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-800">
-                  <span className="text-[10px] text-slate-400 font-mono px-1">Workspace:</span>
+                <div className="flex items-center gap-1.5 bg-card px-2 py-1 rounded-xl border border-border">
+                  <span className="text-[10px] text-muted-foreground font-mono">Workspace:</span>
                   <select
                     value={logFilterWorkspace}
                     onChange={(e) => setLogFilterWorkspace(e.target.value)}
-                    className="bg-slate-950 text-cyan-300 text-xs font-mono rounded-lg px-2 py-1 border border-slate-800 focus:outline-none"
+                    className="bg-transparent text-foreground text-xs font-mono rounded focus:outline-none cursor-pointer"
                   >
                     <option value="all">Semua Workspace</option>
                     {config.workspaces.map((w) => (
@@ -10677,79 +10851,147 @@ export default function App() {
                     ))}
                   </select>
                 </div>
+
+                {/* Filter Tipe */}
+                <div className="flex items-center gap-1.5 bg-card px-2 py-1 rounded-xl border border-border">
+                  <span className="text-[10px] text-muted-foreground font-mono">Tipe:</span>
+                  <select
+                    value={logFilterType}
+                    onChange={(e) => setLogFilterType(e.target.value as 'all' | 'memory' | 'skill')}
+                    className="bg-transparent text-foreground text-xs font-mono rounded focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">Semua Tipe</option>
+                    <option value="memory">Memory</option>
+                    <option value="skill">Skill</option>
+                  </select>
+                </div>
+
+                {/* Filter Periode Tanggal */}
+                <div className="flex flex-wrap items-center gap-1.5 bg-card px-2 py-1 rounded-xl border border-border">
+                  <span className="text-[10px] text-muted-foreground font-mono">Periode:</span>
+                  <select
+                    value={logDatePreset}
+                    onChange={(e) => {
+                      const val = e.target.value as 'all' | 'today' | '7d' | '30d' | 'custom';
+                      setLogDatePreset(val);
+                      if (val !== 'custom') {
+                        setLogDateFrom('');
+                        setLogDateTo('');
+                      }
+                    }}
+                    className="bg-transparent text-foreground text-xs font-mono rounded focus:outline-none cursor-pointer"
+                    title="Filter event berdasarkan rentang tanggal (WITA)"
+                  >
+                    <option value="all">Semua Tanggal</option>
+                    <option value="today">Hari Ini</option>
+                    <option value="7d">7 Hari</option>
+                    <option value="30d">30 Hari</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                  {logDatePreset === 'custom' && (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="date"
+                        value={logDateFrom}
+                        onChange={(e) => setLogDateFrom(e.target.value)}
+                        className="h-6 px-1.5 rounded text-[10px] font-mono border border-input bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                        title="Tanggal mulai (WITA)"
+                      />
+                      <span className="text-muted-foreground text-[10px]">–</span>
+                      <input
+                        type="date"
+                        value={logDateTo}
+                        onChange={(e) => setLogDateTo(e.target.value)}
+                        className="h-6 px-1.5 rounded text-[10px] font-mono border border-input bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                        title="Tanggal akhir (WITA)"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {hasActiveLogFilters && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={handleResetLogFilters}
+                    className="text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100 dark:text-amber-300 dark:border-amber-500/40 dark:bg-amber-500/10 dark:hover:bg-amber-500/20"
+                  >
+                    Reset Filter
+                  </Button>
+                )}
               </div>
             </div>
 
             {/* Split-Pane: Panel Kiri (Daftar Event Logs) + Panel Kanan (Detail Payload JSON & Trace) */}
             <div className="grid grid-cols-12 gap-5 min-h-[520px]">
               {/* Panel Kiri (Col 4): List Event Logs */}
-              <div className={`col-span-4 border rounded-2xl p-3.5 space-y-3 flex flex-col max-h-[580px] transition-colors ${effectiveTheme === "dark" ? "bg-slate-900/40 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
+              <Card className="col-span-4 rounded-2xl p-3.5 space-y-3 flex flex-col max-h-[620px]">
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
-                  <input 
-                    type="text" 
-                    placeholder="Filter event log..." 
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    placeholder="Filter event log..."
                     value={logFilterQuery}
                     onChange={(e) => setLogFilterQuery(e.target.value)}
-                    className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs font-mono focus:outline-none transition-colors ${effectiveTheme === "dark" ? "bg-slate-950 border border-slate-800 text-cyan-300 focus:border-cyan-500/50" : "bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-500 shadow-xs"}`}
+                    className="pl-8 pr-7 font-mono"
                   />
+                  {logFilterQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setLogFilterQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground transition-colors"
+                      title="Hapus pencarian"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
 
-                <div className="text-[10px] font-mono uppercase text-slate-500 px-1 flex items-center justify-between">
+                <div className="text-[10px] font-mono uppercase text-muted-foreground px-1 flex items-center justify-between">
                   <span>Daftar Event</span>
                   <span>Waktu</span>
                 </div>
 
                 <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                   {evolutionFeed.length > 0 ? (
-                    evolutionFeed
-                      .filter(ev => {
-                        if (logFilterWorkspace !== 'all' && ev.workspace_id !== logFilterWorkspace) return false;
-                        if (logFilterAuthor === 'profile') {
-                          const myProfile = (config.active_profile || 'default').toLowerCase();
-                          if ((ev.author || '').toLowerCase() !== myProfile) return false;
-                        } else if (logFilterAuthor !== 'all') {
-                          if (ev.author !== logFilterAuthor) return false;
-                        }
-                        const q = (logFilterQuery || '').toLowerCase();
-                        if (!q) return true;
-                        return (ev.title || '').toLowerCase().includes(q) ||
-                               (ev.content || '').toLowerCase().includes(q) ||
-                               (ev.author || '').toLowerCase().includes(q) ||
-                               (ev.target || '').toLowerCase().includes(q);
-                      })
-                      .map((item, idx) => {
-                        const isSelected = selectedLogIndex === idx;
+                    paginatedEvolutionFeed.length > 0 ? (
+                      paginatedEvolutionFeed.map((item, idx) => {
+                        const globalIdx = (safeLogPage - 1) * logPageSize + idx;
+                        const isSelected = selectedLogIndex === globalIdx;
                         const isMemory = item.type === 'memory';
                         return (
-                          <div 
-                            key={item.id || idx}
-                            onClick={() => setSelectedLogIndex(idx)}
+                          <div
+                            key={item.id || globalIdx}
+                            onClick={() => setSelectedLogIndex(globalIdx)}
                             className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                              isSelected 
+                              isSelected
                                 ? (effectiveTheme === 'dark' ? "bg-cyan-500/10 border-cyan-500/40 shadow-sm" : "bg-cyan-50/80 border-cyan-400/60 shadow-sm")
-                                : (effectiveTheme === 'dark' ? "bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200" : "bg-slate-50/70 border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900")
+                                : "bg-muted/40 border-border hover:bg-muted/80"
                             }`}
                           >
                             <div className="flex items-center justify-between mb-1">
-                              <span className={`font-mono text-xs font-bold truncate flex items-center gap-1.5 ${isMemory ? "text-cyan-400" : "text-emerald-400"}`}>
+                              <span className={`font-mono text-xs font-bold truncate flex items-center gap-1.5 ${isMemory ? "text-cyan-500 dark:text-cyan-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                                 <span>{isMemory ? "🧠" : "💾"}</span>
                                 <span>{item.action_label}</span>
                               </span>
-                              <span className="text-[10px] font-mono text-slate-500">
+                              <span className="text-[10px] font-mono text-muted-foreground">
                                 {formatTime24(item.timestamp)}
                               </span>
                             </div>
-                            <div className="text-xs text-slate-200 font-medium truncate mb-1">
+                            <div className="text-xs text-foreground font-medium truncate mb-1">
                               {item.title}
                             </div>
-                            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                              <span>Ws: <b className="text-cyan-300">{item.workspace_id}</b></span>
-                              <span>Author: <b className="text-amber-300">{item.author}</b></span>
+                            <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+                              <span>Ws: <b className="text-cyan-600 dark:text-cyan-300">{item.workspace_id}</b></span>
+                              <span>Author: <b className="text-amber-600 dark:text-amber-300">{item.author}</b></span>
                             </div>
                           </div>
                         );
                       })
+                    ) : (
+                      <div className="p-8 text-center text-xs text-muted-foreground font-mono">
+                        Tidak ada event yang cocok dengan filter aktif.
+                      </div>
+                    )
                   ) : (
                     logs
                       .filter(l => {
@@ -10770,18 +11012,18 @@ export default function App() {
                             className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                               isSelected 
                                 ? (effectiveTheme === 'dark' ? "bg-cyan-500/10 border-cyan-500/40 shadow-sm" : "bg-cyan-50/80 border-cyan-400/60 shadow-sm")
-                                : (effectiveTheme === 'dark' ? "bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200" : "bg-slate-50/70 border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900")
+                                : "bg-muted/40 border-border hover:bg-muted/80"
                             }`}
                           >
                             <div className="flex items-center justify-between mb-1">
-                              <span className={`font-mono text-xs font-bold truncate ${isLesson ? "text-emerald-400" : isSelected ? "text-cyan-300" : "text-slate-300"}`}>
+                              <span className={`font-mono text-xs font-bold truncate ${isLesson ? "text-emerald-500" : isSelected ? "text-cyan-500" : "text-foreground"}`}>
                                 {item.event || 'System Event'}
                               </span>
-                              <span className="text-[10px] font-mono text-slate-500">
+                              <span className="text-[10px] font-mono text-muted-foreground">
                                 {item.time}
                               </span>
                             </div>
-                            <div className="text-[10px] text-slate-400 font-mono truncate">
+                            <div className="text-[10px] text-muted-foreground font-mono truncate">
                               Conv: {item.conv}
                             </div>
                           </div>
@@ -10789,28 +11031,53 @@ export default function App() {
                       })
                   )}
                 </div>
-              </div>
+
+                {/* Pagination Footer Panel Kiri */}
+                {evolutionFeed.length > 0 && filteredEvolutionFeed.length > 0 && (
+                  <div className="pt-2.5 border-t border-border flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground">
+                    <select
+                      value={logPageSize}
+                      onChange={(e) => setLogPageSize(Number(e.target.value))}
+                      className="px-2 py-0.5 rounded-lg border border-input bg-card text-foreground text-[10px] font-semibold focus:outline-none cursor-pointer"
+                      title="Jumlah event per halaman"
+                    >
+                      <option value={10}>10 / hal</option>
+                      <option value={15}>15 / hal</option>
+                      <option value={25}>25 / hal</option>
+                      <option value={50}>50 / hal</option>
+                    </select>
+                    <span>
+                      Hal <b className="text-foreground">{safeLogPage}</b>/{totalLogPages}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        onClick={() => setLogPage((p) => Math.max(1, p - 1))}
+                        disabled={safeLogPage <= 1}
+                        title="Halaman sebelumnya"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        onClick={() => setLogPage((p) => Math.min(totalLogPages, p + 1))}
+                        disabled={safeLogPage >= totalLogPages}
+                        title="Halaman berikutnya"
+                      >
+                        <ChevronRight className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </Card>
 
               {/* Panel Kanan (Col 8): Detail Payload & Trace Inspection */}
-              <div className={`col-span-8 border rounded-2xl p-5 flex flex-col justify-between transition-colors ${effectiveTheme === "dark" ? "bg-slate-900/50 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
+              <Card className="col-span-8 rounded-2xl p-5 flex flex-col justify-between">
                 {(() => {
                   if (evolutionFeed.length > 0) {
-                    const filtered = evolutionFeed.filter(ev => {
-                      if (logFilterWorkspace !== 'all' && ev.workspace_id !== logFilterWorkspace) return false;
-                      if (logFilterAuthor === 'profile') {
-                        const myProfile = (config.active_profile || 'default').toLowerCase();
-                        if ((ev.author || '').toLowerCase() !== myProfile) return false;
-                      } else if (logFilterAuthor !== 'all') {
-                        if (ev.author !== logFilterAuthor) return false;
-                      }
-                      const q = (logFilterQuery || '').toLowerCase();
-                      if (!q) return true;
-                      return (ev.title || '').toLowerCase().includes(q) ||
-                             (ev.content || '').toLowerCase().includes(q) ||
-                             (ev.author || '').toLowerCase().includes(q) ||
-                             (ev.target || '').toLowerCase().includes(q);
-                    });
-                    const currentEv = filtered[selectedLogIndex] || filtered[0];
+                    const currentEv = filteredEvolutionFeed[selectedLogIndex] || filteredEvolutionFeed[0];
                     if (!currentEv) return (
                       <div className="p-12 text-center text-xs text-slate-500 font-mono">
                         Tidak ada log pembelajaran untuk filter ini.
@@ -10923,7 +11190,7 @@ export default function App() {
                     </div>
                   );
                 })()}
-              </div>
+              </Card>
             </div>
           </div>
         )}
@@ -10963,82 +11230,70 @@ export default function App() {
             </div>
 
             {/* Split-Pane Hierarchy: Panel Kiri (Daftar Versi) + Panel Kanan (Detail Catatan Rilis) */}
-            <div className="grid grid-cols-12 gap-5 min-h-[520px]">
-              {/* Panel Kiri (Col 4): List Versi */}
-              <div className={`col-span-4 border rounded-2xl p-3.5 space-y-3 flex flex-col max-h-[580px] transition-colors ${effectiveTheme === "dark" ? "bg-slate-900/40 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
-                  <input 
-                    type="text" 
-                    placeholder="Cari versi atau fitur..." 
-                    value={releaseSearchQuery}
-                    onChange={(e) => setReleaseSearchQuery(e.target.value)}
-                    className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs font-mono focus:outline-none transition-colors ${effectiveTheme === "dark" ? "bg-slate-950 border border-slate-800 text-cyan-300 focus:border-cyan-500/50" : "bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-500 shadow-xs"}`}
-                  />
-                </div>
+            <MasterDetailLayout
+              items={releaseLogs.filter(
+                (rel) =>
+                  rel.version.toLowerCase().includes(releaseSearchQuery.toLowerCase()) ||
+                  rel.name.toLowerCase().includes(releaseSearchQuery.toLowerCase()) ||
+                  rel.highlights.toLowerCase().includes(releaseSearchQuery.toLowerCase())
+              )}
+              getItemKey={(rel) => rel.version}
+              searchQuery={releaseSearchQuery}
+              onSearchQueryChange={setReleaseSearchQuery}
+              searchPlaceholder="Cari versi atau fitur..."
+              listHeaderLeft={<span>Versi Rilis ({releaseLogs.length})</span>}
+              listHeaderRight={<span>Tipe</span>}
+              emptyListMessage="Tidak ada rilis yang cocok dengan pencarian."
+              detailClassName="max-h-[620px] overflow-y-auto"
+              renderItem={(rel) => {
+                const isSelected = selectedReleaseTag === rel.version;
+                return (
+                  <div
+                    onClick={() => setSelectedReleaseTag(rel.version)}
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                      isSelected
+                        ? effectiveTheme === 'dark'
+                          ? "bg-cyan-500/10 border-cyan-500/40 shadow-sm"
+                          : "bg-cyan-50/80 border-cyan-400/60 shadow-sm"
+                        : "bg-muted/40 border-border hover:bg-muted/80"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`font-mono text-xs font-bold truncate ${
+                          isSelected
+                            ? effectiveTheme === 'dark'
+                              ? "text-cyan-300 font-extrabold"
+                              : "text-cyan-900 font-extrabold"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {rel.version}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {rel.status === "LATEST" && (
+                          <Badge variant="success" className="text-[9px] font-mono font-bold px-1.5 py-0">
+                            LATEST
+                          </Badge>
+                        )}
+                        <Badge variant="info" className="text-[9px] font-mono px-1.5 py-0">
+                          {rel.type}
+                        </Badge>
+                      </div>
+                    </div>
 
-                <div className="text-[10px] font-mono uppercase text-slate-500 px-1 flex items-center justify-between">
-                  <span>Versi Rilis ({releaseLogs.length})</span>
-                  <span>Tipe</span>
-                </div>
+                    <div className="text-[11px] text-foreground/80 font-medium truncate mb-1">
+                      {rel.name.replace(`Hermes Hub Gateway ${rel.version} `, '')}
+                    </div>
 
-                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                  {releaseLogs
-                    .filter(rel => 
-                      rel.version.toLowerCase().includes(releaseSearchQuery.toLowerCase()) || 
-                      rel.name.toLowerCase().includes(releaseSearchQuery.toLowerCase()) ||
-                      rel.highlights.toLowerCase().includes(releaseSearchQuery.toLowerCase())
-                    )
-                    .map((rel) => {
-                      const isSelected = selectedReleaseTag === rel.version;
-
-                      return (
-                        <div 
-                          key={rel.version}
-                          onClick={() => setSelectedReleaseTag(rel.version)}
-                          className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                            isSelected 
-                              ? (effectiveTheme === 'dark' ? "bg-cyan-500/10 border-cyan-500/40 shadow-sm" : "bg-cyan-50/80 border-cyan-400/60 shadow-sm")
-                              : (effectiveTheme === 'dark' ? "bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200" : "bg-slate-50/70 border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900")
-                          }`}
-                        >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className={`font-mono text-xs font-bold truncate ${
-                          isSelected 
-                            ? (effectiveTheme === 'dark' ? "text-cyan-300 font-extrabold" : "text-cyan-900 font-extrabold") 
-                            : (effectiveTheme === 'dark' ? "text-slate-200" : "text-slate-800")
-                        }`}>
-                              {rel.version}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              {rel.status === "LATEST" && (
-                                <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20 font-bold">
-                                  LATEST
-                                </span>
-                              )}
-                              <span className="text-[9px] font-mono text-cyan-400 bg-cyan-950 px-1.5 py-0.5 rounded border border-cyan-800/40">
-                                {rel.type}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="text-[11px] text-slate-300 font-medium truncate mb-1">
-                            {rel.name.replace(`Hermes Hub Gateway ${rel.version} `, '')}
-                          </div>
-
-                          <div className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-800/60 text-[10px] text-slate-500">
-                            <span>{rel.date}</span>
-                            <span>{rel.features.length + rel.fixes.length} Pembaruan</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-
-              {/* Panel Kanan (Col 8): Detail Catatan Rilis */}
-              <div className={`col-span-8 border rounded-2xl p-5 flex flex-col justify-between transition-colors max-h-[580px] overflow-y-auto ${effectiveTheme === "dark" ? "bg-slate-900/50 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
-                {(() => {
+                    <div className="flex items-center justify-between pt-1 border-t border-border/60 text-[10px] text-muted-foreground">
+                      <span>{rel.date}</span>
+                      <span>{rel.features.length + rel.fixes.length} Pembaruan</span>
+                    </div>
+                  </div>
+                );
+              }}
+              detailContent={(() => {
                   const currentRel = releaseLogs.find(r => r.version === selectedReleaseTag) || releaseLogs[0];
                   if (!currentRel) return null;
 
@@ -11152,8 +11407,7 @@ export default function App() {
                       </div>
                   );
                 })()}
-              </div>
-            </div>
+            />
           </div>
         )}
 
