@@ -38,6 +38,28 @@
     --color-accent-live: #cff331;         /* OmniRoute Live Pulse */
     
     --color-code-bg: #f7f7f2;             /* Warm Monospace Log Viewer */
+
+    /* shadcn/ui semantic tokens mapped to HHG OmniRoute Light Theme */
+    --background: var(--color-app-bg);
+    --foreground: var(--color-text-main);
+    --card: var(--color-app-card);
+    --card-foreground: var(--color-text-main);
+    --popover: var(--color-app-surface);
+    --popover-foreground: var(--color-text-main);
+    --primary: var(--color-accent-primary);
+    --primary-foreground: var(--color-text-inverse);
+    --secondary: var(--color-app-card-hover);
+    --secondary-foreground: var(--color-text-main);
+    --muted: var(--color-app-card-hover);
+    --muted-foreground: var(--color-text-muted);
+    --accent: var(--color-app-card-hover);
+    --accent-foreground: var(--color-text-main);
+    --destructive: var(--color-accent-error);
+    --destructive-foreground: var(--color-text-inverse);
+    --border: var(--color-app-border);
+    --input: var(--color-app-border-strong);
+    --ring: var(--color-app-border-focus);
+    --radius: 0.625rem;
   }
 
   .dark {
@@ -75,6 +97,27 @@
     --color-accent-live: #d8ff00;         /* Live Pulse */
     
     --color-code-bg: #040d10;             /* Monospace Log Viewer */
+
+    /* shadcn/ui semantic tokens mapped to HHG OmniRoute Dark Theme */
+    --background: var(--color-app-bg);
+    --foreground: var(--color-text-main);
+    --card: var(--color-app-card);
+    --card-foreground: var(--color-text-main);
+    --popover: var(--color-app-surface);
+    --popover-foreground: var(--color-text-main);
+    --primary: var(--color-accent-primary);
+    --primary-foreground: var(--color-text-inverse);
+    --secondary: var(--color-app-card-hover);
+    --secondary-foreground: var(--color-text-main);
+    --muted: var(--color-app-card-hover);
+    --muted-foreground: var(--color-text-muted);
+    --accent: var(--color-app-card-hover);
+    --accent-foreground: var(--color-text-main);
+    --destructive: var(--color-accent-error);
+    --destructive-foreground: var(--color-text-inverse);
+    --border: var(--color-app-border);
+    --input: var(--color-app-border-strong);
+    --ring: var(--color-app-border-focus);
   }
 }
 

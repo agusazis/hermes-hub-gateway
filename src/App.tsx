@@ -367,6 +367,8 @@ export default function App() {
   const [mcpAuditTargetFilter, setMcpAuditTargetFilter] = useState<string>('all');
   const [mcpAuditStatusFilter, setMcpAuditStatusFilter] = useState<'all' | 'success' | 'failed'>('all');
   const [mcpAuditLimit, setMcpAuditLimit] = useState<number>(100);
+  const [mcpAuditPage, setMcpAuditPage] = useState<number>(1);
+  const [mcpAuditPageSize, setMcpAuditPageSize] = useState<number>(25);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<SshAuditLogEntry | null>(null);
 
   const handleOpenAuditLogsFolder = async () => {
@@ -5445,11 +5447,11 @@ export default function App() {
   useEffect(() => {
     if (activeTab === 'mcp_hub' && mcpHubSection === 'ssh_audit') {
       const interval = setInterval(() => {
-        loadSshAuditLogsList(true);
+        loadSshAuditLogsList(true, mcpAuditLimit);
       }, 4000);
       return () => clearInterval(interval);
     }
-  }, [activeTab, mcpHubSection]);
+  }, [activeTab, mcpHubSection, mcpAuditLimit]);
 
   const handleClearSshAuditLogs = async () => {
     if (!window.confirm("Apakah Anda yakin ingin mengosongkan riwayat audit log SSH?")) return;
@@ -5535,6 +5537,20 @@ export default function App() {
       );
     });
   }, [sshAuditLogs, mcpAuditTargetFilter, mcpAuditStatusFilter, sshAuditFilter]);
+
+  const totalAuditPages = Math.max(1, Math.ceil(filteredAuditLogs.length / mcpAuditPageSize));
+  const safeAuditPage = Math.min(mcpAuditPage, totalAuditPages);
+  const auditStartIndex = filteredAuditLogs.length === 0 ? 0 : (safeAuditPage - 1) * mcpAuditPageSize + 1;
+  const auditEndIndex = Math.min(safeAuditPage * mcpAuditPageSize, filteredAuditLogs.length);
+
+  const paginatedAuditLogs = useMemo(() => {
+    const start = (safeAuditPage - 1) * mcpAuditPageSize;
+    return filteredAuditLogs.slice(start, start + mcpAuditPageSize);
+  }, [filteredAuditLogs, safeAuditPage, mcpAuditPageSize]);
+
+  useEffect(() => {
+    setMcpAuditPage(1);
+  }, [sshAuditFilter, mcpAuditTargetFilter, mcpAuditStatusFilter, mcpAuditLimit, mcpAuditPageSize]);
 
   const sshCategoryStats = useMemo(() => {
     const counts = new Map<string, number>();
@@ -8982,7 +8998,18 @@ export default function App() {
                   </div>
 
                   <div className="text-[11px] font-mono text-slate-500">
-                    Menampilkan <span className="font-semibold text-emerald-500">{filteredAuditLogs.length}</span> dari <span className="font-semibold">{sshAuditLogs.length}</span> log
+                    {filteredAuditLogs.length > 0 ? (
+                      <>
+                        Menampilkan <span className="font-semibold text-emerald-500">{auditStartIndex}–{auditEndIndex}</span> dari <span className="font-semibold">{filteredAuditLogs.length}</span> log
+                        {filteredAuditLogs.length !== sshAuditLogs.length && (
+                          <span> (total dimuat {sshAuditLogs.length})</span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        Menampilkan <span className="font-semibold text-emerald-500">0</span> dari <span className="font-semibold">{sshAuditLogs.length}</span> log
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -8993,6 +9020,7 @@ export default function App() {
                       : 'Tidak ada log yang cocok dengan filter yang dipilih.'}
                   </div>
                 ) : (
+                  <>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono text-xs">
                       <thead>
@@ -9007,13 +9035,13 @@ export default function App() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
-                        {filteredAuditLogs.map((entry, idx) => {
+                        {paginatedAuditLogs.map((entry, idx) => {
                             const isBlocked = entry.status.includes('BLOCKED');
                             const isSuccess = entry.status === 'SUCCESS';
                             const { timeStr, dateStr } = formatAuditDateTime(entry.timestamp);
 
                             return (
-                              <tr key={idx} onClick={() => setSelectedAuditEntry(entry)} className={`cursor-pointer transition-colors group ${effectiveTheme === "dark" ? "hover:bg-slate-800/40" : "hover:bg-slate-50"}`}>
+                              <tr key={`${entry.timestamp}-${(safeAuditPage - 1) * mcpAuditPageSize + idx}`} onClick={() => setSelectedAuditEntry(entry)} className={`cursor-pointer transition-colors group ${effectiveTheme === "dark" ? "hover:bg-slate-800/40" : "hover:bg-slate-50"}`}>
                                 <td className="py-2 px-3 whitespace-nowrap">
                                   <div className={`font-semibold text-[11px] font-mono ${effectiveTheme === 'dark' ? 'text-slate-200' : 'text-slate-800'}`}>
                                     {timeStr} <span className="text-[9px] text-slate-400 font-normal">WITA</span>
@@ -9070,6 +9098,109 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
+                  <div className={`mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs font-mono ${effectiveTheme === "dark" ? "border-slate-800 text-slate-400" : "border-slate-200 text-slate-600"}`}>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <select
+                        value={mcpAuditPageSize}
+                        onChange={(e) => setMcpAuditPageSize(Number(e.target.value))}
+                        className={`px-2.5 py-1 rounded-full text-xs font-semibold border focus:outline-none transition-colors cursor-pointer ${
+                          effectiveTheme === "dark"
+                            ? "bg-[#0d191c] text-slate-200 border-slate-700"
+                            : "bg-white text-slate-700 border-slate-200 shadow-xs"
+                        }`}
+                        title="Jumlah baris yang ditampilkan per halaman"
+                      >
+                        <option value={25}>25 Baris / halaman</option>
+                        <option value={50}>50 Baris / halaman</option>
+                        <option value={100}>100 Baris / halaman</option>
+                        <option value={250}>250 Baris / halaman</option>
+                      </select>
+                      <span className="text-[11px]">
+                        Halaman <span className={`font-semibold ${effectiveTheme === "dark" ? "text-slate-200" : "text-slate-800"}`}>{safeAuditPage}</span> dari <span className={`font-semibold ${effectiveTheme === "dark" ? "text-slate-200" : "text-slate-800"}`}>{totalAuditPages}</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setMcpAuditPage(1)}
+                        disabled={safeAuditPage <= 1}
+                        className={`px-2 py-1 rounded border text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                          effectiveTheme === "dark"
+                            ? "bg-[#0d191c] hover:bg-[#1a2b2f] text-slate-200 border-slate-700"
+                            : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                        }`}
+                        title="Halaman pertama"
+                      >
+                        &laquo;
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMcpAuditPage((p) => Math.max(1, p - 1))}
+                        disabled={safeAuditPage <= 1}
+                        className={`px-2 py-1 rounded border text-xs font-semibold transition-colors flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
+                          effectiveTheme === "dark"
+                            ? "bg-[#0d191c] hover:bg-[#1a2b2f] text-slate-200 border-slate-700"
+                            : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>Prev</span>
+                      </button>
+                      {(() => {
+                        const maxButtons = 5;
+                        let startPage = Math.max(1, safeAuditPage - Math.floor(maxButtons / 2));
+                        let endPage = Math.min(totalAuditPages, startPage + maxButtons - 1);
+                        if (endPage - startPage + 1 < maxButtons) {
+                          startPage = Math.max(1, endPage - maxButtons + 1);
+                        }
+                        const pages: number[] = [];
+                        for (let p = startPage; p <= endPage; p++) pages.push(p);
+                        return pages.map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => setMcpAuditPage(p)}
+                            className={`min-w-[28px] px-2 py-1 rounded border text-xs font-semibold transition-colors ${
+                              p === safeAuditPage
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : effectiveTheme === "dark"
+                                ? "bg-[#0d191c] hover:bg-[#1a2b2f] text-slate-300 border-slate-700"
+                                : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            {p}
+                          </button>
+                        ));
+                      })()}
+                      <button
+                        type="button"
+                        onClick={() => setMcpAuditPage((p) => Math.min(totalAuditPages, p + 1))}
+                        disabled={safeAuditPage >= totalAuditPages}
+                        className={`px-2 py-1 rounded border text-xs font-semibold transition-colors flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
+                          effectiveTheme === "dark"
+                            ? "bg-[#0d191c] hover:bg-[#1a2b2f] text-slate-200 border-slate-700"
+                            : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMcpAuditPage(totalAuditPages)}
+                        disabled={safeAuditPage >= totalAuditPages}
+                        className={`px-2 py-1 rounded border text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                          effectiveTheme === "dark"
+                            ? "bg-[#0d191c] hover:bg-[#1a2b2f] text-slate-200 border-slate-700"
+                            : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                        }`}
+                        title="Halaman terakhir"
+                      >
+                        &raquo;
+                      </button>
+                    </div>
+                  </div>
+                  </>
                 )}
 
                 {/* MODAL VIEW DETAILS MCP AUDIT LOG ENTRY */}
