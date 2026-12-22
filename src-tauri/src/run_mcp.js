@@ -805,7 +805,8 @@ function getRemoteSshTools() {
         type: "object",
         properties: {
           target: { type: "string", description: "Alias atau IP host tujuan (contoh: 'simgos-prod' atau '172.168.1.6')" },
-          command: { type: "string", description: "Perintah shell yang akan dieksekusi" }
+          command: { type: "string", description: "Perintah shell yang akan dieksekusi" },
+          timeout_seconds: { type: "number", description: "Batas waktu eksekusi dalam detik (opsional, default: 150, rentang: 5-600). Jika habis, proses SSH dihentikan rapi dan output parsial dikembalikan." }
         },
         required: ["target", "command"]
       }
@@ -2255,6 +2256,8 @@ rl.on("line", async (line) => {
           } else {
             // Eksekusi via SSH client bawaan OS dengan isolated key
             const startTime = Date.now();
+            const rawTimeout = Number(toolArgs.timeout_seconds);
+            const timeoutSec = Number.isFinite(rawTimeout) ? Math.min(600, Math.max(5, Math.floor(rawTimeout))) : 150;
             const sshBinary = process.platform === "win32" ? "C:\\\\Windows\\\\System32\\\\OpenSSH\\\\ssh.exe" : "ssh";
             const sshArgs = [
               "-i", host.key_path,
@@ -2271,9 +2274,39 @@ rl.on("line", async (line) => {
               const child = spawn(sshBinary, sshArgs, { windowsHide: true });
               let stdout = "";
               let stderr = "";
+              let settled = false;
+              const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                try { child.kill(); } catch {}
+                const duration = Date.now() - startTime;
+                const partial = (stdout || stderr || "").trim();
+                const timeoutMsg = `[TIMEOUT after ${timeoutSec}s] Perintah melewati batas waktu dan proses SSH dihentikan.` + (partial ? `\n\nPartial output:\n${partial}` : "");
+                appendSshAuditLog({
+                  tool: "ssh_run_command",
+                  target: host.alias,
+                  target_ip: host.host,
+                  mode: isElevated ? "FULL" : "READONLY",
+                  action_summary: cmd,
+                  status: `TIMEOUT_${timeoutSec}S`,
+                  duration_ms: duration,
+                  output_preview: partial.replace(/\r?\n/g, " ").slice(0, 200)
+                });
+                sendResponse({
+                  jsonrpc: "2.0",
+                  id: id,
+                  result: {
+                    content: [{ type: "text", text: timeoutMsg }],
+                    isError: true
+                  }
+                });
+              }, timeoutSec * 1000);
               child.stdout.on("data", d => stdout += d.toString());
               child.stderr.on("data", d => stderr += d.toString());
               child.on("close", (code) => {
+                clearTimeout(timer);
+                if (settled) return;
+                settled = true;
                 const duration = Date.now() - startTime;
                 let outText = stdout || stderr || `[Exit Code ${code}]`;
                 appendSshAuditLog({
@@ -2297,6 +2330,9 @@ rl.on("line", async (line) => {
                 });
               });
               child.on("error", (err) => {
+                clearTimeout(timer);
+                if (settled) return;
+                settled = true;
                 const duration = Date.now() - startTime;
                 appendSshAuditLog({
                   tool: "ssh_run_command",
