@@ -366,7 +366,7 @@ export default function App() {
   const [sshAuditFilter, setSshAuditFilter] = useState<string>('');
   const [mcpAuditTargetFilter, setMcpAuditTargetFilter] = useState<string>('all');
   const [mcpAuditStatusFilter, setMcpAuditStatusFilter] = useState<'all' | 'success' | 'failed'>('all');
-  const [mcpAuditLimit, setMcpAuditLimit] = useState<number>(100);
+  const [mcpAuditLimit] = useState<number>(0);
   const [mcpAuditPage, setMcpAuditPage] = useState<number>(1);
   const [mcpAuditPageSize, setMcpAuditPageSize] = useState<number>(25);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<SshAuditLogEntry | null>(null);
@@ -8921,26 +8921,6 @@ export default function App() {
                       <Download className="w-3.5 h-3.5" />
                       <span>Ekspor JSON</span>
                     </button>
-                    <select
-                      value={mcpAuditLimit}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setMcpAuditLimit(val);
-                        loadSshAuditLogsList(false, val);
-                      }}
-                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border focus:outline-none transition-colors ${
-                        effectiveTheme === "dark"
-                          ? "bg-[#0d191c] text-slate-200 border-slate-700"
-                          : "bg-white text-slate-700 border-slate-200 shadow-xs"
-                      }`}
-                      title="Jumlah baris audit yang dimuat dari berkas fisik"
-                    >
-                      <option value={100}>100 Baris</option>
-                      <option value={250}>250 Baris</option>
-                      <option value={500}>500 Baris</option>
-                      <option value={1000}>1.000 Baris</option>
-                      <option value={0}>Semua (Unlimited)</option>
-                    </select>
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
                       <input
