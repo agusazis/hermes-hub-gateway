@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v0.8.95] - 2026-12-22
+
+### Fixed
+- **Infinite Auto-Update Loop Permanently Fixed**: `APP_VERSION` di `src/App.tsx` kini diturunkan langsung dari `package.json` (`v${packageJson.version}`), bukan hardcoded string yang mudah tertinggal saat bump versi.
+- **CI Version-Sync Guard**: Menambahkan pengecekan sinkronisasi versi di `scripts/verify-all.mjs` untuk memastikan `package.json`, `src-tauri/tauri.conf.json`, dan `src-tauri/Cargo.toml` selalu cocok serta melarang hardcode `APP_VERSION`.
+
+### Changed
+- **Dokumentasi `README.md`**: Diperbarui sesuai arsitektur Zero-Footprint Engine terbaru, diagram Mermaid, Remote SSH Gateway (`v0.8.94`), Router MikroTik Gateway, dan panduan CI/CD Node.js 22.
+
+---
+
 ## [v0.8.94] - 2026-12-22
 
 ### Added

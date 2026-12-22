@@ -54,6 +54,29 @@ for (const token of requiredLockedTokens) {
   }
 }
 
+// 3. Audit Sinkronisasi Versi (Cegah Infinite Auto-Update Loop)
+const pkgJson = JSON.parse(fs.readFileSync(path.resolve('./package.json'), 'utf8'));
+const tauriConf = JSON.parse(fs.readFileSync(path.resolve('./src-tauri/tauri.conf.json'), 'utf8'));
+const cargoToml = fs.readFileSync(path.resolve('./src-tauri/Cargo.toml'), 'utf8');
+const cargoMatch = cargoToml.match(/^version\s*=\s*"([^"]+)"/m);
+const cargoVersion = cargoMatch ? cargoMatch[1] : '';
+
+if (pkgJson.version !== tauriConf.version || pkgJson.version !== cargoVersion) {
+  console.error(
+    `❌ Version Mismatch Terdeteksi! package.json=${pkgJson.version}, tauri.conf.json=${tauriConf.version}, Cargo.toml=${cargoVersion}`
+  );
+  violations++;
+} else {
+  console.log(`✓ Version Sync Check PASSED (${pkgJson.version}).`);
+}
+
+if (/export\s+const\s+APP_VERSION\s*=\s*['"]v?\d+\.\d+\.\d+['"]/.test(appContent)) {
+  console.error('❌ APP_VERSION di src/App.tsx di-hardcode! Gunakan packageJson.version agar tidak memicu infinite update loop.');
+  violations++;
+} else {
+  console.log('✓ APP_VERSION Dynamic Binding Check PASSED.');
+}
+
 if (violations > 0) {
   console.error(`\n❌ Total ${violations} pelanggaran batas arsitektur tema ditemukan. Tolong gunakan token tema atau hhg-* standard class!`);
   process.exit(1);
