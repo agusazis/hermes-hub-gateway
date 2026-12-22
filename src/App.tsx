@@ -716,6 +716,10 @@ export default function App() {
 
   // MikroTik RouterOS Gateway State
   const [mikrotikRouters, setMikrotikRouters] = useState<MikrotikRouterConfig[]>([]);
+  const [mtkSearchQuery, setMtkSearchQuery] = useState<string>('');
+  const [mtkTierFilter, setMtkTierFilter] = useState<string>('all');
+  const [mtkStatusFilter, setMtkStatusFilter] = useState<string>('all');
+  const [mtkViewMode, setMtkViewMode] = useState<'card' | 'list'>('list');
   const [showAddMikrotikModal, setShowAddMikrotikModal] = useState<boolean>(false);
   const [editingMikrotikRouter, setEditingMikrotikRouter] = useState<MikrotikRouterConfig | null>(null);
   const [mtkAlias, setMtkAlias] = useState<string>('');
@@ -752,6 +756,10 @@ export default function App() {
   const [dbSearchQuery, setDbSearchQuery] = useState<string>('');
   const [dbCategoryFilter, setDbCategoryFilter] = useState<string>('all');
   const [dbTierFilter, setDbTierFilter] = useState<string>('all');
+  const [dbStatusFilter, setDbStatusFilter] = useState<string>('all');
+  const [dbEngineFilter, setDbEngineFilter] = useState<string>('all');
+  const [dbAccessFilter, setDbAccessFilter] = useState<string>('all');
+  const [dbViewMode, setDbViewMode] = useState<'card' | 'list'>('list');
   const [newMcpCmd, setNewMcpCmd] = useState('');
   const [newMcpArgs, setNewMcpArgs] = useState('');
   const [newMcpDesc, setNewMcpDesc] = useState('');
@@ -5768,6 +5776,368 @@ export default function App() {
     },
   ], [hostPingStatus, effectiveTheme]);
 
+  const filteredMikrotikRouters = useMemo(() => {
+    const q = mtkSearchQuery.trim().toLowerCase();
+    return mikrotikRouters.filter((r) => {
+      if (mtkTierFilter !== 'all' && (r.tier || '').toLowerCase() !== mtkTierFilter) return false;
+      if (mtkStatusFilter === 'active' && r.enabled === false) return false;
+      if (mtkStatusFilter === 'inactive' && r.enabled !== false) return false;
+      if (q) {
+        const hay = `${r.alias} ${r.host} ${r.user} ${r.description || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [mikrotikRouters, mtkSearchQuery, mtkTierFilter, mtkStatusFilter]);
+
+  const hasActiveMtkFilters =
+    mtkSearchQuery.trim() !== '' || mtkTierFilter !== 'all' || mtkStatusFilter !== 'all';
+
+  const handleResetMtkFilters = () => {
+    setMtkSearchQuery('');
+    setMtkTierFilter('all');
+    setMtkStatusFilter('all');
+  };
+
+  const mikrotikRouterColumns = useMemo<ColumnDef<MikrotikRouterConfig>[]>(() => [
+    {
+      id: 'alias',
+      header: 'Alias & Deskripsi',
+      meta: { cellClassName: 'min-w-[180px]' },
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <div>
+            <div className="font-mono font-bold text-xs text-foreground">{r.alias}</div>
+            {r.description && (
+              <div className="text-[10px] line-clamp-1 text-muted-foreground">{r.description}</div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'endpoint',
+      header: 'Endpoint',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-mono border border-border bg-muted/40 text-foreground">
+            {r.user}@{r.host}:{r.port || 8728}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'tier',
+      header: 'Tier',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <Badge
+            variant={r.tier === 'production' ? 'destructive' : 'info'}
+            className="text-[9px] font-bold uppercase tracking-wider"
+          >
+            {r.tier}
+          </Badge>
+        );
+      },
+    },
+    {
+      id: 'status',
+      header: 'Status & Ping',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const r = row.original;
+        const ping = routerPingStatus[r.id];
+        return (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleToggleMikrotikEnabled(r.id, r.enabled !== false)}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1 ${
+                r.enabled !== false
+                  ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
+                  : 'bg-muted text-muted-foreground border-border hover:text-foreground'
+              }`}
+              title="Klik untuk mengaktifkan / menonaktifkan router ini"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${r.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              {r.enabled !== false ? 'AKTIF' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePingRouterCard(r)}
+              disabled={ping?.testing || r.enabled === false}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono border transition-all flex items-center gap-1 disabled:opacity-40 ${
+                ping?.testing
+                  ? (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
+                  : ping?.success === true
+                  ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
+                  : ping?.success === false
+                  ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
+                  : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground'
+              }`}
+              title={ping?.message || 'Klik untuk uji socket TCP port 8728 ke RouterOS'}
+            >
+              {ping?.testing ? (
+                <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+              ) : (
+                <Zap className="w-2.5 h-2.5 text-amber-500" />
+              )}
+              {ping?.testing
+                ? '...'
+                : ping?.success === true
+                ? `${ping?.latency_ms}ms`
+                : ping?.success === false
+                ? 'GAGAL'
+                : 'PING'}
+            </button>
+          </div>
+        );
+      },
+    },
+    {
+      id: 'tools',
+      header: 'Tools',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: () => (
+        <Badge variant="warning" title="9 Tools RouterOS aktif">
+          ⚡ 9 TOOLS
+        </Badge>
+      ),
+    },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      meta: { className: 'text-right', cellClassName: 'whitespace-nowrap text-right' },
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <div className="inline-flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleOpenEditMikrotik(r)}
+              className="hover:text-cyan-500"
+              title="Edit / Perbarui Router MikroTik"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleRemoveMikrotikRouter(r.id, r.alias)}
+              className="hover:text-rose-500"
+              title="Hapus Router dari Vault"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        );
+      },
+    },
+  ], [routerPingStatus, effectiveTheme]);
+
+  const dbCategoryStats = useMemo(() => {
+    const counts = new Map<string, number>();
+    let uncategorized = 0;
+    for (const c of dbConnections) {
+      const cat = (c.category || '').trim();
+      if (!cat) {
+        uncategorized += 1;
+      } else {
+        counts.set(cat, (counts.get(cat) || 0) + 1);
+      }
+    }
+    const categories = Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+    return { categories, uncategorized };
+  }, [dbConnections]);
+
+  const filteredDbConnections = useMemo(() => {
+    const q = dbSearchQuery.trim().toLowerCase();
+    return dbConnections.filter((c) => {
+      const cat = (c.category || '').trim();
+      if (dbCategoryFilter === '__uncategorized__' && cat !== '') return false;
+      if (dbCategoryFilter !== 'all' && dbCategoryFilter !== '__uncategorized__' && cat !== dbCategoryFilter) return false;
+      if (dbTierFilter !== 'all' && c.tier !== dbTierFilter) return false;
+      if (dbEngineFilter !== 'all' && c.engine !== dbEngineFilter) return false;
+      if (dbStatusFilter === 'active' && c.enabled === false) return false;
+      if (dbStatusFilter === 'inactive' && c.enabled !== false) return false;
+      if (dbAccessFilter === 'readonly' && c.allow_elevated) return false;
+      if (dbAccessFilter === 'elevated' && !c.allow_elevated) return false;
+      if (q) {
+        const hay = `${c.alias} ${c.host} ${c.database || ''} ${cat} ${c.description || ''} ${c.engine}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [dbConnections, dbSearchQuery, dbCategoryFilter, dbTierFilter, dbEngineFilter, dbStatusFilter, dbAccessFilter]);
+
+  const hasActiveDbFilters =
+    dbSearchQuery.trim() !== '' ||
+    dbCategoryFilter !== 'all' ||
+    dbTierFilter !== 'all' ||
+    dbEngineFilter !== 'all' ||
+    dbStatusFilter !== 'all' ||
+    dbAccessFilter !== 'all';
+
+  const handleResetDbFilters = () => {
+    setDbSearchQuery('');
+    setDbCategoryFilter('all');
+    setDbTierFilter('all');
+    setDbEngineFilter('all');
+    setDbStatusFilter('all');
+    setDbAccessFilter('all');
+  };
+
+  const dbConnectionColumns = useMemo<ColumnDef<DbConnectionConfig>[]>(() => [
+    {
+      id: 'alias',
+      header: 'Alias & Deskripsi',
+      meta: { cellClassName: 'min-w-[180px]' },
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <div>
+            <div className="font-mono font-bold text-xs text-foreground">{c.alias}</div>
+            {c.description && (
+              <div className="text-[10px] line-clamp-1 text-muted-foreground">{c.description}</div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'engine_category',
+      header: 'Engine & Kategori',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <div className="inline-flex items-center gap-1.5">
+            <Badge variant="info" className="uppercase font-mono font-bold">
+              {c.engine}
+            </Badge>
+            {c.category && (
+              <Badge variant="indigo">
+                <Tag className="w-2.5 h-2.5" />
+                {c.category}
+              </Badge>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'endpoint',
+      header: 'Endpoint',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-mono border border-border bg-muted/40 text-foreground">
+            {c.user}@{c.host}:{c.port}{c.database ? `/${c.database}` : ''}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'tier',
+      header: 'Tier',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <Badge
+            variant={c.tier === 'production' ? 'destructive' : 'info'}
+            className="text-[9px] font-bold uppercase tracking-wider"
+          >
+            {c.tier}
+          </Badge>
+        );
+      },
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <button
+            type="button"
+            onClick={() => handleToggleDbEnabled(c.id, c.enabled !== false)}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1 ${
+              c.enabled !== false
+                ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
+                : 'bg-muted text-muted-foreground border-border hover:text-foreground'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${c.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+            {c.enabled !== false ? 'AKTIF' : 'OFF'}
+          </button>
+        );
+      },
+    },
+    {
+      id: 'access',
+      header: 'Akses',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <button
+            type="button"
+            onClick={() => handleToggleDbElevation(c.id, c.allow_elevated)}
+            disabled={c.enabled === false}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all disabled:opacity-40 ${
+              c.allow_elevated
+                ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60 hover:bg-[#4a3614]' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89] hover:bg-[#fef0c7]')
+                : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground'
+            }`}
+          >
+            {c.allow_elevated ? '⚡ FULL' : '🔒 RO'}
+          </button>
+        );
+      },
+    },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      meta: { className: 'text-right', cellClassName: 'whitespace-nowrap text-right' },
+      cell: ({ row }) => {
+        const c = row.original;
+        return (
+          <div className="inline-flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleOpenEditDb(c)}
+              className="hover:text-cyan-500"
+              title="Edit DB"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleRemoveDbConn(c.id, c.alias)}
+              className="hover:text-rose-500"
+              title="Hapus DB"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        );
+      },
+    },
+  ], [effectiveTheme]);
+
   const hasActiveSshFilters =
     sshSearchQuery.trim() !== '' ||
     sshCategoryFilter !== 'all' ||
@@ -8464,30 +8834,65 @@ export default function App() {
                     </span>
                   </div>
 
-                  {mikrotikRouters.length === 0 ? (
-                    <div className="p-8 text-center border border-dashed border-amber-500/30 rounded-xl space-y-3">
-                      <Router className="w-8 h-8 text-amber-400 mx-auto opacity-60" />
-                      <p className="text-xs text-slate-400">Belum ada router MikroTik yang didaftarkan ke RouterOS Vault.</p>
-                      <button
-                        onClick={handleOpenNewMikrotik}
-                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold shadow-sm"
-                      >
-                        + Tambah Router MikroTik Sekarang
-                      </button>
-                    </div>
-                  ) : (
-                    <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 transition-opacity duration-200 ${config.mikrotik_mcp_enabled === false ? 'opacity-45 pointer-events-none select-none grayscale-[35%]' : ''}`}>
-                      {mikrotikRouters.map((r) => (
-                        <div
-                          key={r.id}
-                          className={`p-3.5 rounded-xl border transition-all duration-200 flex flex-col justify-between ${
-                            effectiveTheme === 'dark'
-                              ? r.enabled !== false
-                                ? 'bg-[#0d191c] border-emerald-500/50 hover:border-emerald-400 shadow-[0_4px_16px_-4px_rgba(34,197,94,0.22)] ring-1 ring-emerald-500/20'
-                                : 'bg-[#071215]/60 border-dashed border-slate-800/80 opacity-60 hover:opacity-90'
-                              : r.enabled !== false
-                              ? 'bg-white border-emerald-500/50 hover:border-emerald-500 shadow-[0_2px_8px_rgba(16,185,129,0.12)] ring-1 ring-emerald-400/20'
-                              : 'bg-white/80 border-dashed border-slate-300 opacity-65 hover:opacity-95 shadow-xs'
+                  <ResourceCollection<MikrotikRouterConfig>
+                    data={filteredMikrotikRouters}
+                    totalCount={mikrotikRouters.length}
+                    columns={mikrotikRouterColumns}
+                    viewMode={mtkViewMode}
+                    onViewModeChange={setMtkViewMode}
+                    searchQuery={mtkSearchQuery}
+                    onSearchQueryChange={setMtkSearchQuery}
+                    searchPlaceholder="Cari alias, IP, user, atau deskripsi router..."
+                    itemLabel="router"
+                    hasActiveFilters={hasActiveMtkFilters}
+                    onResetFilters={handleResetMtkFilters}
+                    disabledOverlay={config.mikrotik_mcp_enabled === false}
+                    initialPageSize={25}
+                    pageSizeOptions={[10, 25, 50, 100]}
+                    getRowClassName={(r) => (r.enabled === false ? 'opacity-60' : '')}
+                    emptyState={
+                      <div className="p-8 text-center border border-dashed border-amber-500/30 rounded-xl space-y-3">
+                        <Router className="w-8 h-8 text-amber-400 mx-auto opacity-60" />
+                        <p className="text-xs text-muted-foreground">Belum ada router MikroTik yang didaftarkan ke RouterOS Vault.</p>
+                        <Button onClick={handleOpenNewMikrotik} className="bg-amber-600 hover:bg-amber-500 text-white">
+                          + Tambah Router MikroTik Sekarang
+                        </Button>
+                      </div>
+                    }
+                    filterControls={
+                      <>
+                        <select
+                          value={mtkTierFilter}
+                          onChange={(e) => setMtkTierFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Environment"
+                        >
+                          <option value="all">Env: Semua</option>
+                          <option value="production">Production</option>
+                          <option value="development">Development</option>
+                        </select>
+                        <select
+                          value={mtkStatusFilter}
+                          onChange={(e) => setMtkStatusFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Status"
+                        >
+                          <option value="all">Status: Semua</option>
+                          <option value="active">Aktif</option>
+                          <option value="inactive">Non-Aktif</option>
+                        </select>
+                      </>
+                    }
+                    renderCard={(r) => {
+                      const ping = routerPingStatus[r.id];
+                      return (
+                        <Card
+                          className={`p-3.5 duration-200 flex flex-col justify-between ${
+                            r.enabled !== false
+                              ? effectiveTheme === 'dark'
+                                ? 'border-emerald-500/50 hover:border-emerald-400 shadow-[0_4px_16px_-4px_rgba(34,197,94,0.22)] ring-1 ring-emerald-500/20'
+                                : 'border-emerald-500/50 hover:border-emerald-500 shadow-[0_2px_8px_rgba(16,185,129,0.12)] ring-1 ring-emerald-400/20'
+                              : 'border-dashed opacity-65 hover:opacity-95'
                           }`}
                         >
                           <div>
@@ -8496,64 +8901,64 @@ export default function App() {
                                 <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
                                   r.enabled !== false
                                     ? (effectiveTheme === 'dark' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-amber-50 text-amber-600 border-amber-200')
-                                    : (effectiveTheme === 'dark' ? 'bg-slate-800/50 text-slate-500 border-slate-700/50' : 'bg-slate-100 text-slate-400 border-slate-200')
+                                    : 'bg-muted text-muted-foreground border-border'
                                 }`}>
                                   <Router className="w-3.5 h-3.5" />
                                 </div>
-                                <span className={`font-mono text-xs font-bold truncate ${effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'}`}>
+                                <span className="font-mono text-xs font-bold truncate text-foreground">
                                   {r.alias}
                                 </span>
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
-                                <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider border ${
-                                  r.tier === 'production'
-                                    ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
-                                    : (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
-                                }`}>
+                                <Badge
+                                  variant={r.tier === 'production' ? 'destructive' : 'info'}
+                                  className="text-[9px] font-bold uppercase tracking-wider"
+                                >
                                   {r.tier}
-                                </span>
-                                <button
+                                </Badge>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
                                   onClick={() => handleOpenEditMikrotik(r)}
-                                  className={`p-1 rounded transition-colors ${effectiveTheme === 'dark' ? 'text-slate-500 hover:text-cyan-400' : 'text-slate-400 hover:text-slate-700'}`}
+                                  className="hover:text-cyan-500"
                                   title="Edit / Perbarui Router MikroTik"
                                 >
                                   <Edit3 className="w-3 h-3" />
-                                </button>
-                                <button
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
                                   onClick={() => handleRemoveMikrotikRouter(r.id, r.alias)}
-                                  className={`p-1 rounded transition-colors ${effectiveTheme === 'dark' ? 'text-slate-500 hover:text-rose-400' : 'text-slate-400 hover:text-rose-600'}`}
+                                  className="hover:text-rose-500"
                                   title="Hapus Router dari Vault"
                                 >
                                   <Trash2 className="w-3 h-3" />
-                                </button>
+                                </Button>
                               </div>
                             </div>
 
                             <div className="mb-2">
-                              <span className={`px-2 py-0.5 rounded text-[11px] font-mono border inline-block truncate max-w-full ${
-                                effectiveTheme === 'dark'
-                                  ? 'bg-[#040d10] text-slate-300 border-slate-800/80'
-                                  : 'bg-slate-50 text-slate-700 border-slate-200'
-                              }`}>
+                              <span className="px-2 py-0.5 rounded text-[11px] font-mono border border-border bg-muted/40 text-foreground inline-block truncate max-w-full">
                                 {r.user}@{r.host}:{r.port || 8728}
                               </span>
                             </div>
 
                             {r.description && (
-                              <div className={`text-[10px] line-clamp-1 mb-2 ${effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
+                              <div className="text-[10px] line-clamp-1 mb-2 text-muted-foreground">
                                 {r.description}
                               </div>
                             )}
                           </div>
 
-                          <div className={`pt-2.5 mt-auto border-t flex items-center justify-between gap-1.5 ${effectiveTheme === 'dark' ? 'border-slate-800/60' : 'border-slate-100'}`}>
+                          <div className="pt-2.5 mt-auto border-t border-border/60 flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1.5">
                               <button
+                                type="button"
                                 onClick={() => handleToggleMikrotikEnabled(r.id, r.enabled !== false)}
                                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1.5 ${
                                   r.enabled !== false
                                     ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
-                                    : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200')
+                                    : 'bg-muted text-muted-foreground border-border hover:text-foreground'
                                 }`}
                                 title="Klik untuk mengaktifkan / menonaktifkan router ini"
                               >
@@ -8561,47 +8966,42 @@ export default function App() {
                                 {r.enabled !== false ? 'AKTIF' : 'NON-AKTIF'}
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handlePingRouterCard(r)}
-                                disabled={routerPingStatus[r.id]?.testing || r.enabled === false}
+                                disabled={ping?.testing || r.enabled === false}
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-mono border transition-all flex items-center gap-1 disabled:opacity-40 ${
-                                  routerPingStatus[r.id]?.testing
+                                  ping?.testing
                                     ? (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
-                                    : routerPingStatus[r.id]?.success === true
+                                    : ping?.success === true
                                     ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
-                                    : routerPingStatus[r.id]?.success === false
+                                    : ping?.success === false
                                     ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
-                                    : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100')
+                                    : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground'
                                 }`}
-                                title={routerPingStatus[r.id]?.message || "Klik untuk uji socket TCP port 8728 ke RouterOS"}
+                                title={ping?.message || 'Klik untuk uji socket TCP port 8728 ke RouterOS'}
                               >
-                                {routerPingStatus[r.id]?.testing ? (
+                                {ping?.testing ? (
                                   <RefreshCw className="w-2.5 h-2.5 animate-spin" />
                                 ) : (
                                   <Zap className="w-2.5 h-2.5 text-amber-500" />
                                 )}
-                                {routerPingStatus[r.id]?.testing
+                                {ping?.testing
                                   ? 'PROBING...'
-                                  : routerPingStatus[r.id]?.success === true
-                                  ? `${routerPingStatus[r.id]?.latency_ms}ms ✓`
-                                  : routerPingStatus[r.id]?.success === false
+                                  : ping?.success === true
+                                  ? `${ping?.latency_ms}ms ✓`
+                                  : ping?.success === false
                                   ? 'GAGAL ✕'
                                   : 'TEST PING'}
                               </button>
                             </div>
-                            <button
-                              type="button"
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
-                                effectiveTheme === 'dark' ? 'bg-slate-900 text-amber-400 border-amber-500/40' : 'bg-amber-50 text-amber-800 border-amber-200'
-                              }`}
-                              title="9 Tools RouterOS aktif"
-                            >
+                            <Badge variant="warning" title="9 Tools RouterOS aktif">
                               ⚡ 9 TOOLS
-                            </button>
+                            </Badge>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        </Card>
+                      );
+                    }}
+                  />
                 </div>
               </div>
             )}
@@ -8742,85 +9142,218 @@ export default function App() {
                     </span>
                   </div>
 
-                  {dbConnections.length === 0 ? (
-                    <div className="p-8 text-center border border-dashed border-cyan-500/30 rounded-xl space-y-3">
-                      <Database className="w-8 h-8 text-cyan-400 mx-auto opacity-60" />
-                      <p className="text-xs text-slate-400">Belum ada koneksi database yang didaftarkan.</p>
-                      <button onClick={handleOpenNewDb} className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-semibold shadow-sm">
-                        + Tambah Database Sekarang
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className={`p-2.5 rounded-xl border flex flex-wrap items-center gap-2 ${effectiveTheme === 'dark' ? 'bg-[#071215]/70 border-slate-800/80' : 'bg-slate-50/90 border-slate-200'}`}>
-                        <div className="relative flex-1 min-w-[180px]">
-                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                          <input type="text" value={dbSearchQuery} onChange={(e) => setDbSearchQuery(e.target.value)} placeholder="Cari alias, host, db, kategori..." className={`w-full pl-8 pr-3 py-1.5 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-700/80 text-slate-200' : 'bg-white border-slate-300 text-slate-900'}`} />
-                        </div>
-                        <select value={dbTierFilter} onChange={(e) => setDbTierFilter(e.target.value)} className={`px-2.5 py-1.5 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-700/80 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
+                  <ResourceCollection<DbConnectionConfig>
+                    data={filteredDbConnections}
+                    totalCount={dbConnections.length}
+                    columns={dbConnectionColumns}
+                    viewMode={dbViewMode}
+                    onViewModeChange={setDbViewMode}
+                    searchQuery={dbSearchQuery}
+                    onSearchQueryChange={setDbSearchQuery}
+                    searchPlaceholder="Cari alias, host, db, kategori..."
+                    itemLabel="koneksi"
+                    hasActiveFilters={hasActiveDbFilters}
+                    onResetFilters={handleResetDbFilters}
+                    disabledOverlay={config.db_mcp_enabled === false}
+                    initialPageSize={25}
+                    pageSizeOptions={[10, 25, 50, 100]}
+                    getRowClassName={(c) => (c.enabled === false ? 'opacity-60' : '')}
+                    emptyState={
+                      <div className="p-8 text-center border border-dashed border-cyan-500/30 rounded-xl space-y-3">
+                        <Database className="w-8 h-8 text-cyan-400 mx-auto opacity-60" />
+                        <p className="text-xs text-muted-foreground">Belum ada koneksi database yang didaftarkan.</p>
+                        <Button onClick={handleOpenNewDb} className="bg-cyan-600 hover:bg-cyan-500 text-white">
+                          + Tambah Database Sekarang
+                        </Button>
+                      </div>
+                    }
+                    filterControls={
+                      <>
+                        <select
+                          value={dbEngineFilter}
+                          onChange={(e) => setDbEngineFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Engine"
+                        >
+                          <option value="all">Engine: Semua</option>
+                          <option value="mysql">MySQL / MariaDB</option>
+                          <option value="postgres">PostgreSQL</option>
+                        </select>
+                        <select
+                          value={dbTierFilter}
+                          onChange={(e) => setDbTierFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Environment"
+                        >
                           <option value="all">Env: Semua</option>
                           <option value="production">Production</option>
                           <option value="development">Development</option>
                         </select>
-                        <select value={dbCategoryFilter} onChange={(e) => setDbCategoryFilter(e.target.value)} className={`px-2.5 py-1.5 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-700/80 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
-                          <option value="all">Kategori: Semua</option>
-                          {Array.from(new Set(dbConnections.map(c => (c.category || '').trim()).filter(Boolean))).sort().map(cat => (
-                            <option key={cat} value={cat}>{cat}</option>
-                          ))}
+                        <select
+                          value={dbStatusFilter}
+                          onChange={(e) => setDbStatusFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Status"
+                        >
+                          <option value="all">Status: Semua</option>
+                          <option value="active">Aktif</option>
+                          <option value="inactive">Non-Aktif</option>
                         </select>
-                      </div>
-
-                      <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 ${config.db_mcp_enabled === false ? 'opacity-45 pointer-events-none select-none' : ''}`}>
-                        {dbConnections.filter(c => {
-                          if (dbTierFilter !== 'all' && c.tier !== dbTierFilter) return false;
-                          if (dbCategoryFilter !== 'all' && (c.category || '').trim() !== dbCategoryFilter) return false;
-                          const q = dbSearchQuery.trim().toLowerCase();
-                          if (q) {
-                            const hay = `${c.alias} ${c.host} ${c.database || ''} ${c.category || ''} ${c.description || ''} ${c.engine}`.toLowerCase();
-                            if (!hay.includes(q)) return false;
-                          }
-                          return true;
-                        }).map((c) => (
-                          <div key={c.id} className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between ${effectiveTheme === 'dark' ? (c.enabled !== false ? 'bg-[#0d191c] border-cyan-500/40 ring-1 ring-cyan-500/15' : 'bg-[#071215]/60 border-dashed border-slate-800/80 opacity-60') : (c.enabled !== false ? 'bg-white border-cyan-500/40 shadow-xs' : 'bg-white/80 border-dashed border-slate-300 opacity-65')}`}>
-                            <div>
-                              <div className="flex items-center justify-between mb-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <Database className="w-4 h-4 text-cyan-400 shrink-0" />
-                                  <span className={`font-mono text-xs font-bold truncate ${effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'}`}>{c.alias}</span>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase border ${c.tier === 'production' ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]') : (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')}`}>{c.tier}</span>
-                                  <button onClick={() => handleOpenEditDb(c)} className="p-1 text-slate-400 hover:text-cyan-400" title="Edit DB"><Edit3 className="w-3 h-3" /></button>
-                                  <button onClick={() => handleRemoveDbConn(c.id, c.alias)} className="p-1 text-slate-400 hover:text-rose-400" title="Hapus DB"><Trash2 className="w-3 h-3" /></button>
-                                </div>
+                        <select
+                          value={dbAccessFilter}
+                          onChange={(e) => setDbAccessFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Mode Akses"
+                        >
+                          <option value="all">Akses: Semua</option>
+                          <option value="readonly">Read-Only</option>
+                          <option value="elevated">Full SQL</option>
+                        </select>
+                      </>
+                    }
+                    categoryPills={
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setDbCategoryFilter('all')}
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
+                            dbCategoryFilter === 'all'
+                              ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/50'
+                              : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                          }`}
+                        >
+                          Semua ({dbConnections.length})
+                        </button>
+                        {dbCategoryStats.categories.map((cat) => (
+                          <button
+                            key={cat.name}
+                            type="button"
+                            onClick={() => setDbCategoryFilter(cat.name)}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all flex items-center gap-1 ${
+                              dbCategoryFilter === cat.name
+                                ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/50'
+                                : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                            }`}
+                          >
+                            <Tag className="w-2.5 h-2.5" />
+                            {cat.name} ({cat.count})
+                          </button>
+                        ))}
+                        {dbCategoryStats.uncategorized > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDbCategoryFilter('__uncategorized__')}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
+                              dbCategoryFilter === '__uncategorized__'
+                                ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/50'
+                                : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                            }`}
+                          >
+                            Tanpa Kategori ({dbCategoryStats.uncategorized})
+                          </button>
+                        )}
+                      </>
+                    }
+                    renderCard={(c) => (
+                      <Card
+                        className={`p-3.5 duration-200 flex flex-col justify-between ${
+                          c.enabled !== false
+                            ? effectiveTheme === 'dark'
+                              ? 'border-cyan-500/40 ring-1 ring-cyan-500/15'
+                              : 'border-cyan-500/40 shadow-xs'
+                            : 'border-dashed opacity-65 hover:opacity-95'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                                c.enabled !== false
+                                  ? (effectiveTheme === 'dark' ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20' : 'bg-cyan-50 text-cyan-600 border-cyan-200')
+                                  : 'bg-muted text-muted-foreground border-border'
+                              }`}>
+                                <Database className="w-3.5 h-3.5" />
                               </div>
-                              <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${effectiveTheme === 'dark' ? 'bg-slate-900 text-cyan-300 border-slate-700' : 'bg-cyan-50 text-cyan-700 border-cyan-200'}`}>{c.engine}</span>
-                                <span className={`px-2 py-0.5 rounded text-[11px] font-mono border truncate max-w-full ${effectiveTheme === 'dark' ? 'bg-[#040d10] text-slate-300 border-slate-800' : 'bg-slate-50 text-slate-700 border-slate-200'}`}>
-                                  {c.user}@{c.host}:{c.port}{c.database ? `/${c.database}` : ''}
-                                </span>
-                                {c.category && (
-                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${effectiveTheme === 'dark' ? 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30' : 'bg-indigo-50 text-indigo-700 border-indigo-200'}`}>
-                                    <Tag className="w-2.5 h-2.5" />{c.category}
-                                  </span>
-                                )}
-                              </div>
-                              {c.description && <div className="text-[10px] text-slate-400 line-clamp-1 mb-2">{c.description}</div>}
+                              <span className="font-mono text-xs font-bold truncate text-foreground">
+                                {c.alias}
+                              </span>
                             </div>
-                            <div className={`pt-2.5 mt-auto border-t flex items-center justify-between gap-1.5 ${effectiveTheme === 'dark' ? 'border-slate-800/60' : 'border-slate-100'}`}>
-                              <button onClick={() => handleToggleDbEnabled(c.id, c.enabled !== false)} className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border flex items-center gap-1.5 ${c.enabled !== false ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]') : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-500 border-slate-800' : 'bg-slate-100 text-slate-500 border-slate-200')}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full ${c.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                                {c.enabled !== false ? 'AKTIF' : 'NON-AKTIF'}
-                              </button>
-                              <button onClick={() => handleToggleDbElevation(c.id, c.allow_elevated)} disabled={c.enabled === false} className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border disabled:opacity-40 ${c.allow_elevated ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89]') : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800' : 'bg-slate-50 text-slate-600 border-slate-200')}`}>
-                                {c.allow_elevated ? '⚡ FULL' : '🔒 READ-ONLY'}
-                              </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Badge
+                                variant={c.tier === 'production' ? 'destructive' : 'info'}
+                                className="text-[9px] font-bold uppercase tracking-wider"
+                              >
+                                {c.tier}
+                              </Badge>
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={() => handleOpenEditDb(c)}
+                                className="hover:text-cyan-500"
+                                title="Edit DB"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={() => handleRemoveDbConn(c.id, c.alias)}
+                                className="hover:text-rose-500"
+                                title="Hapus DB"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </Button>
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                            <Badge variant="info" className="uppercase font-mono font-bold">
+                              {c.engine}
+                            </Badge>
+                            <span className="px-2 py-0.5 rounded text-[11px] font-mono border border-border bg-muted/40 text-foreground truncate max-w-full">
+                              {c.user}@{c.host}:{c.port}{c.database ? `/${c.database}` : ''}
+                            </span>
+                            {c.category && (
+                              <Badge variant="indigo">
+                                <Tag className="w-2.5 h-2.5" />
+                                {c.category}
+                              </Badge>
+                            )}
+                          </div>
+                          {c.description && (
+                            <div className="text-[10px] text-muted-foreground line-clamp-1 mb-2">
+                              {c.description}
+                            </div>
+                          )}
+                        </div>
+                        <div className="pt-2.5 mt-auto border-t border-border/60 flex items-center justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDbEnabled(c.id, c.enabled !== false)}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border flex items-center gap-1.5 ${
+                              c.enabled !== false
+                                ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
+                                : 'bg-muted text-muted-foreground border-border'
+                            }`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${c.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                            {c.enabled !== false ? 'AKTIF' : 'NON-AKTIF'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDbElevation(c.id, c.allow_elevated)}
+                            disabled={c.enabled === false}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border disabled:opacity-40 ${
+                              c.allow_elevated
+                                ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89]')
+                                : 'bg-muted/60 text-muted-foreground border-border'
+                            }`}
+                          >
+                            {c.allow_elevated ? '⚡ FULL' : '🔒 READ-ONLY'}
+                          </button>
+                        </div>
+                      </Card>
+                    )}
+                  />
                 </div>
               </div>
             )}
