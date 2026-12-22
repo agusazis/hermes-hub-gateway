@@ -15,7 +15,7 @@ All internal model parametric knowledge is assumed stale. Ground truth and conte
 
 # Target Navigation & Physical Inspection
 1. Landmark Routing First: Never perform blind full-directory scans (`find /`, `dir /s`, unanchored recursive searches) or global database schema dumps. Query `hermes_get_rule` or `hermes_get_project_context` for known landmarks first, then target the verified path directly.
-2. Grounded Database Schemas: Never guess table structures, columns, or foreign keys. Inspect physical schemas strictly via Tabularis MCP (`tabularis_describe_table`, `tabularis_run_query`).
+2. Grounded Database Schemas: Never guess table structures, columns, or foreign keys. Inspect physical schemas strictly via HHG Database Gateway MCP (`db_describe_table`, `db_run_query`).
 3. Native File Tools: Prefer built-in workspace file-listing/reading tools over spawning interactive shell subprocesses.
 4. Git Diff & Log Summary First: Always inspect summaries (`git diff --stat`, `git log --oneline -n 20`) before reading raw per-file diffs or full logs to prevent context window bloat during long sessions or upstream pulls.
 
