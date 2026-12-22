@@ -282,9 +282,67 @@ class GitRepoClient:
         return catalog_text
 
 RECENT_EVENTS_FILE = Path("/home/agus/.hermes/cache/recent_evolution_events.json")
+EVOLUTION_EVENTS_LOG = Path("/home/agus/.hermes/cache/evolution_events.jsonl")
+EVOLUTION_RETENTION_DAYS = 90
+EVOLUTION_MAX_EVENTS = 5000
+
+def ensure_evolution_log_migrated():
+    try:
+        if EVOLUTION_EVENTS_LOG.exists() or not RECENT_EVENTS_FILE.exists():
+            return
+        legacy = json.loads(RECENT_EVENTS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(legacy, list) or not legacy:
+            return
+        EVOLUTION_EVENTS_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with EVOLUTION_EVENTS_LOG.open("w", encoding="utf-8") as f:
+            for item in reversed(legacy):
+                f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    except Exception as e:
+        logger.error(f"Failed to migrate legacy evolution events: {e}")
+
+def load_evolution_events(limit=EVOLUTION_MAX_EVENTS):
+    ensure_evolution_log_migrated()
+    events = []
+    cutoff_ts = time.time() - (EVOLUTION_RETENTION_DAYS * 86400)
+    if EVOLUTION_EVENTS_LOG.exists():
+        try:
+            lines = EVOLUTION_EVENTS_LOG.read_text(encoding="utf-8").splitlines()
+            for line in reversed(lines):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except Exception:
+                    continue
+                ts_str = item.get("timestamp")
+                if ts_str:
+                    try:
+                        item_ts = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00")).timestamp()
+                        if item_ts < cutoff_ts:
+                            continue
+                    except Exception:
+                        pass
+                events.append(item)
+                if limit and len(events) >= limit:
+                    break
+        except Exception as e:
+            logger.error(f"Failed to read evolution_events.jsonl: {e}")
+    if not events and RECENT_EVENTS_FILE.exists():
+        try:
+            legacy = json.loads(RECENT_EVENTS_FILE.read_text(encoding="utf-8"))
+            if isinstance(legacy, list):
+                events = legacy[:limit] if limit else legacy
+        except Exception:
+            pass
+    return events
 
 def record_evolution_event(event_dict):
     try:
+        ensure_evolution_log_migrated()
+        EVOLUTION_EVENTS_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with EVOLUTION_EVENTS_LOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(event_dict, ensure_ascii=False) + "\n")
         events = []
         if RECENT_EVENTS_FILE.exists():
             try:
@@ -1378,11 +1436,20 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 "timestamp": datetime.now().isoformat()
             }
             self.wfile.write(json.dumps(resp).encode("utf-8"))
-        elif self.path == "/api/v1/evolution-events":
+        elif self.path == "/api/v1/evolution-events" or self.path.startswith("/api/v1/evolution-events?"):
             try:
-                events = []
-                if RECENT_EVENTS_FILE.exists():
-                    events = json.loads(RECENT_EVENTS_FILE.read_text(encoding="utf-8"))
+                limit = EVOLUTION_MAX_EVENTS
+                if "?" in self.path:
+                    from urllib.parse import urlparse, parse_qs
+                    qs = parse_qs(urlparse(self.path).query)
+                    if "limit" in qs and qs["limit"]:
+                        try:
+                            parsed_limit = int(qs["limit"][0])
+                            if parsed_limit > 0:
+                                limit = min(parsed_limit, EVOLUTION_MAX_EVENTS)
+                        except ValueError:
+                            pass
+                events = load_evolution_events(limit=limit)
                 body_bytes = json.dumps(events).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")

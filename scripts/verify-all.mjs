@@ -77,6 +77,14 @@ if (/export\s+const\s+APP_VERSION\s*=\s*['"]v?\d+\.\d+\.\d+['"]/.test(appContent
   console.log('✓ APP_VERSION Dynamic Binding Check PASSED.');
 }
 
+const escapedVersion = pkgJson.version.replace(/\./g, '\\.');
+if (!new RegExp(`version:\\s*['"]v${escapedVersion}['"]`).test(appContent)) {
+  console.error(`❌ Changelog untuk v${pkgJson.version} belum ditambahkan di releaseLogs (src/App.tsx)!`);
+  violations++;
+} else {
+  console.log(`✓ Changelog Sync Check PASSED (v${pkgJson.version}).`);
+}
+
 if (violations > 0) {
   console.error(`\n❌ Total ${violations} pelanggaran batas arsitektur tema ditemukan. Tolong gunakan token tema atau hhg-* standard class!`);
   process.exit(1);

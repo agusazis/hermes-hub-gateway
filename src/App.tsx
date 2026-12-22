@@ -9,6 +9,9 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { MasterDetailLayout } from '@/components/ui/master-detail-layout';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { 
   Shield, Server, FolderKanban, Terminal, RefreshCw, CheckCircle2, 
   Plus, Settings, Database, Cpu, Check, AlertCircle, ArrowUpRight, Info,
@@ -900,11 +903,163 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.9.1',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.9.1 (Full UI Kit Migration, Changelog Sync Gate & Long-Term Evolution Logs)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Menyelesaikan migrasi UI Kit pada seluruh halaman utama dan 7 modal/form, menambahkan gate sinkronisasi changelog otomatis, serta memperluas retensi Evolution Logs ke penyimpanan jangka panjang JSONL.',
+      features: [
+        'Migrasi UI Kit Menyeluruh: Memigrasikan System Dashboard, Profile & Gateway Hub (Settings), tabel Audit Trail (<Table>, <Badge>), serta seluruh 7 modal/form (SSH, MikroTik, Database Vault, Audit Detail, Update, Server MCP Lokal, dan Workspace) menggunakan primitif UI Kit.',
+        'Primitif UI Kit Baru: Menambahkan komponen reusable Select (src/components/ui/select.tsx) dan Textarea (src/components/ui/textarea.tsx) berbasis token tema HHG.',
+        'Penyimpanan Jangka Panjang Evolution Logs: Mengubah backend antigravity_review_receiver.py dari batas 100 event menjadi append-only JSONL (evolution_events.jsonl) dengan retensi 90 hari / 5.000 event dan migrasi otomatis dari cache lama.'
+      ],
+      fixes: [
+        'Menambahkan Changelog Sync Check otomatis pada scripts/verify-all.mjs agar build gagal bila versi package.json belum tercatat di releaseLogs.',
+        'Melengkapi catatan rilis historis v0.8.94–v0.9.0 di official changelog.'
+      ],
+      architecture: [
+        '100% UI Kit Coverage Across Core Views & Modals',
+        'Automated Changelog Sync Enforcement in Verification Pipeline'
+      ],
+      downloads: []
+    },
+    {
+      version: 'v0.9.0',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.9.0 (UI Kit Standardization, Audit Date Filter & Evolution Pagination)',
+      type: 'FEATURE',
+      status: 'STABLE',
+      highlights: 'Standardisasi antarmuka dengan MasterDetailLayout, filter rentang tanggal WITA pada Audit Trail, serta filter dan paginasi pada Evolution Logs.',
+      features: [
+        'Filter Rentang Tanggal WITA (Audit Trail): Menambahkan dropdown Periode (Semua, Hari Ini, 7 Hari, 30 Hari, Custom Range Dari–Sampai) serta tombol Reset Filter.',
+        'Evolution Logs Filter & Paginasi: Menambahkan filter Tipe (Memory/Skill), filter Periode tanggal WITA, tombol Reset Filter, dan footer paginasi (10/15/25/50 per halaman).',
+        'Komponen Standar MasterDetailLayout: Menerapkan layout split-pane dengan pencarian dan paginasi pada Changelog, Server MCP Lokal, dan Workspaces.'
+      ],
+      fixes: [
+        'Menyatukan styling panel, input, badge, dan tombol di tab Evolution Logs, Changelog, Server MCP Lokal, dan Workspaces menggunakan primitif UI Kit.'
+      ],
+      architecture: [
+        'Reusable MasterDetailLayout Pattern Across Split-Pane Views'
+      ],
+      downloads: []
+    },
+    {
+      version: 'v0.8.99',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.99 (Router MikroTik & Database Vault ResourceCollection)',
+      type: 'PATCH',
+      status: 'STABLE',
+      highlights: 'Memigrasikan Router MikroTik dan Database Vault ke standar komponen ResourceCollection dengan toggle tampilan Card/List dan paginasi.',
+      features: [
+        'Router MikroTik ResourceCollection: Menambahkan pencarian, filter Env & Status, toggle Card/List, dan footer paginasi standar.',
+        'Database Vault ResourceCollection: Menambahkan filter Engine, Env, Status, Akses, pill kategori dinamis, toggle Card/List, dan footer paginasi standar.'
+      ],
+      fixes: [],
+      architecture: [
+        'Consistent ResourceCollection Pattern Across SSH, MikroTik & Database'
+      ],
+      downloads: []
+    },
+    {
+      version: 'v0.8.98',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.98 (shadcn/ui Primitives & Remote SSH ResourceCollection)',
+      type: 'PATCH',
+      status: 'STABLE',
+      highlights: 'Menambahkan primitif UI Kit (Button, Badge, Card, Input, Table) serta komponen standar ResourceCollection berbasis TanStack Table v8, diterapkan pertama kali di Remote SSH Hosts.',
+      features: [
+        'UI Kit Primitives (src/components/ui/): Menambahkan button.tsx, badge.tsx, card.tsx, input.tsx, dan table.tsx yang selaras dengan token tema gelap/terang HHG.',
+        'ResourceCollection (TanStack Table v8): Toolbar terpadu (search, filter, toggle Card/List, pill kategori) dan footer paginasi standar.',
+        'Migrasi Remote SSH Hosts ke ResourceCollection dengan 7 kolom terstruktur.'
+      ],
+      fixes: [
+        'Mem-pin @tanstack/react-table ke v8 agar kompatibel dengan API standar shadcn/ui.'
+      ],
+      architecture: [
+        'Modular UI Kit Architecture with TanStack Table v8'
+      ],
+      downloads: []
+    },
+    {
+      version: 'v0.8.97',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.97 (Audit Trail Pagination & shadcn/ui Foundation)',
+      type: 'PATCH',
+      status: 'STABLE',
+      highlights: 'Memperbaiki bug stale closure auto-refresh Audit Trail, menambahkan paginasi client-side, dan menyiapkan fondasi konfigurasi shadcn/ui.',
+      features: [
+        'Paginasi Client-Side Audit Trail: Menambahkan pemilihan baris per halaman (25/50/100/250), indikator rentang log, dan navigasi halaman.',
+        'Fondasi shadcn/ui: Menambahkan components.json, src/lib/utils.ts, alias @/*, serta pemetaan CSS variables ke token tema HHG.'
+      ],
+      fixes: [
+        'Memperbaiki stale closure pada interval auto-refresh 4 detik Audit Trail yang sebelumnya mereset limit kembali ke 100 baris.',
+        'Menghapus dropdown limit baris duplikat di header Audit Trail agar seluruh kontrol baris berada di footer.'
+      ],
+      architecture: [
+        'Incremental UI Kit Adoption Strategy (Touch & Extract)'
+      ],
+      downloads: []
+    },
+    {
+      version: 'v0.8.96',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.96 (Native Database Vault & db-gateway MCP)',
+      type: 'PATCH',
+      status: 'STABLE',
+      highlights: 'Menambahkan Database Vault native (MySQL/MariaDB & PostgreSQL) beserta server MCP db-gateway yang hemat token dengan output TSV compact.',
+      features: [
+        'Database Vault UI & Rust Backend: CRUD koneksi DB terenkripsi dengan mode READ-ONLY default dan uji koneksi langsung.',
+        'db-gateway MCP Server: Mendukung query read-only terisolasi dengan format output TSV ringkas hemat token.'
+      ],
+      fixes: [
+        'Mengaktifkan fitur with-serde_json-1 pada crate postgres untuk serialisasi tipe JSON.'
+      ],
+      architecture: [
+        'Native Multi-Engine Database Vault with Token-Optimized MCP'
+      ],
+      downloads: []
+    },
+    {
+      version: 'v0.8.95',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.95 (Dynamic APP_VERSION & CI Version Sync Check)',
+      type: 'PATCH',
+      status: 'STABLE',
+      highlights: 'Menurunkan APP_VERSION secara dinamis dari package.json dan menambahkan pemeriksaan sinkronisasi versi di pipeline verifikasi CI.',
+      features: [
+        'Dynamic APP_VERSION Binding: Menghilangkan hardcode versi di src/App.tsx untuk mencegah infinite update loop.',
+        'CI Version Sync Check: Memastikan versi package.json, tauri.conf.json, dan Cargo.toml selalu sinkron.'
+      ],
+      fixes: [],
+      architecture: [
+        'Single Source of Truth for Release Versioning'
+      ],
+      downloads: []
+    },
+    {
+      version: 'v0.8.94',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.8.94 (SSH Host Category, Filter Toolbar & Card/List View)',
+      type: 'PATCH',
+      status: 'STABLE',
+      highlights: 'Menambahkan dukungan kategori host SSH, toolbar filter lengkap, serta toggle tampilan Card dan List.',
+      features: [
+        'SSH Host Categories & Filter Toolbar: Pencarian alias/IP/user, filter Env/Status/Akses, serta pill kategori.',
+        'Dual View Mode: Pilihan tampilan Kartu (Grid) dan Daftar Ringkas (Tabel) untuk Remote SSH Hosts.'
+      ],
+      fixes: [],
+      architecture: [
+        'Multi-View Infrastructure Host Management'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.8.93',
       date: '21 Desember 2026',
       name: 'Hermes Hub Gateway v0.8.93 (Zero-Footprint Edit Workspace & Legacy Junction Removal)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Menghapus injeksi legacy NTFS junction .agents/ saat Edit Workspace, otomatis memutus sisa junction lama, dan menjalankan sinkronisasi Git + AGENTS.md (Zero-Footprint).',
       features: [],
       fixes: [
@@ -6997,198 +7152,131 @@ export default function App() {
           <div className="space-y-6">
             {/* 4 Pilar Metrik Real-Time */}
             <div className="grid grid-cols-4 gap-4">
-              <div 
+              <Card
                 onClick={() => setActiveTab("workspaces")}
-                className={`p-5 rounded-2xl space-y-2 cursor-pointer transition-all border group ${
-                  effectiveTheme === 'dark'
-                    ? 'bg-slate-900/60 border-slate-800/80 hover:border-cyan-500/40'
-                    : 'bg-white border-slate-200/90 hover:border-cyan-500/50 shadow-sm'
-                }`}
+                className="p-5 rounded-2xl space-y-2 cursor-pointer hover:border-cyan-500/50 group"
               >
-                <div className={`flex items-center justify-between text-xs font-medium ${
-                  effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'
-                }`}>
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                   <span>Workspaces Terdaftar</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-500 transition-colors" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-cyan-500 transition-colors" />
                 </div>
-                <div className={`text-2xl font-bold ${
-                  effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'
-                }`}>{config.workspaces.length} Project</div>
-                <div className="text-[11px] text-cyan-500 dark:text-cyan-400 font-mono truncate font-semibold">
+                <div className="text-2xl font-bold text-foreground">{config.workspaces.length} Project</div>
+                <div className="text-[11px] text-cyan-600 dark:text-cyan-400 font-mono truncate font-semibold">
                   {activeWs ? `${activeWs.name} (Aktif)` : 'Belum Ada Workspace'}
                 </div>
-              </div>
+              </Card>
 
-              <div 
+              <Card
                 onClick={() => setActiveTab("mcp_hub")}
-                className={`p-5 rounded-2xl space-y-2 cursor-pointer transition-all border group ${
-                  effectiveTheme === 'dark'
-                    ? 'bg-slate-900/60 border-slate-800/80 hover:border-cyan-500/40'
-                    : 'bg-white border-slate-200/90 hover:border-cyan-500/50 shadow-sm'
-                }`}
+                className="p-5 rounded-2xl space-y-2 cursor-pointer hover:border-cyan-500/50 group"
               >
-                <div className={`flex items-center justify-between text-xs font-medium ${
-                  effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'
-                }`}>
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                   <span>Tools Calling MCP</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-500 transition-colors" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-cyan-500 transition-colors" />
                 </div>
-                <div className={`text-2xl font-bold ${
-                  effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'
-                }`}>{getTotalToolsCount()} Fungsi</div>
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono truncate font-semibold">{config.mcp_servers.filter(m => m.enabled).length} Server Online</div>
-              </div>
+                <div className="text-2xl font-bold text-foreground">{getTotalToolsCount()} Fungsi</div>
+                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono truncate font-semibold">
+                  {config.mcp_servers.filter(m => m.enabled).length} Server Online
+                </div>
+              </Card>
 
-              <div 
+              <Card
                 onClick={() => {
                   setWsDetailTab("skills");
                   setActiveTab("workspaces");
                 }}
-                className={`p-5 rounded-2xl space-y-2 cursor-pointer transition-all border group ${
-                  effectiveTheme === 'dark'
-                    ? 'bg-slate-900/60 border-slate-800/80 hover:border-cyan-500/40'
-                    : 'bg-white border-slate-200/90 hover:border-cyan-500/50 shadow-sm'
-                }`}
+                className="p-5 rounded-2xl space-y-2 cursor-pointer hover:border-cyan-500/50 group"
               >
-                <div className={`flex items-center justify-between text-xs font-medium ${
-                  effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'
-                }`}>
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                   <span>SOP & Aturan Koding</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-500 transition-colors" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-cyan-500 transition-colors" />
                 </div>
-                <div className={`text-2xl font-bold ${
-                  effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'
-                }`}>{skillsHierarchy.length} Rules</div>
+                <div className="text-2xl font-bold text-foreground">{skillsHierarchy.length} Rules</div>
                 <div className="text-[11px] text-cyan-600 dark:text-cyan-400 font-mono truncate font-semibold">Terverifikasi di GitLab</div>
-              </div>
+              </Card>
 
-              <div className={`p-5 rounded-2xl space-y-2 border ${
-                effectiveTheme === 'dark'
-                  ? 'bg-slate-900/60 border-slate-800/80'
-                  : 'bg-white border-slate-200/90 shadow-sm'
-              }`}>
-                <div className={`flex items-center justify-between text-xs font-medium ${
-                  effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'
-                }`}>
+              <Card className="p-5 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                   <span>Pipe IPC Bridge</span>
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                 </div>
-                <div className={`text-2xl font-bold ${
-                  effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'
-                }`}>READY</div>
-                <div className={`text-[11px] font-mono truncate ${
-                  effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'
-                }`}>\\.\pipe\hhg-bridge</div>
-              </div>
+                <div className="text-2xl font-bold text-foreground">READY</div>
+                <div className="text-[11px] font-mono truncate text-muted-foreground">\\.\pipe\hhg-bridge</div>
+              </Card>
             </div>
 
             {/* Status Dua Arah: Watcher & Server Evaluator */}
             <div className="grid grid-cols-2 gap-5">
               {/* Card 1: Antigravity IDE Transcript Watcher */}
-              <div className={`p-5 rounded-2xl space-y-3 border transition-colors ${
-                effectiveTheme === 'dark'
-                  ? 'bg-slate-900/40 border-slate-800'
-                  : 'bg-white border-slate-200 shadow-sm'
-              }`}>
+              <Card className="p-5 rounded-2xl space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Activity className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
-                    <h3 className={`text-xs font-bold uppercase tracking-wider ${
-                      effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'
-                    }`}>Antigravity IDE Transcript Watcher</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      Antigravity IDE Transcript Watcher
+                    </h3>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-mono font-semibold">
-                    LISTENING
-                  </span>
+                  <Badge variant="success" className="font-mono">LISTENING</Badge>
                 </div>
-                <p className={`text-xs leading-relaxed ${
-                  effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'
-                }`}>
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   Thread native Rust memantau transkrip koding di <code>%USERPROFILE%\.gemini\antigravity-ide\brain\</code> secara asinkron tanpa membebani IDE.
                 </p>
-                <div className={`p-3 rounded-xl border font-mono text-[11px] space-y-1 ${
-                  effectiveTheme === 'dark'
-                    ? 'bg-slate-950/60 border-slate-800/80 text-slate-300'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
-                }`}>
+                <div className="p-3 rounded-xl border border-border bg-muted/40 font-mono text-[11px] space-y-1 text-foreground">
                   <div className="flex justify-between">
-                    <span className={effectiveTheme === 'dark' ? 'text-slate-500' : 'text-slate-400'}>Bypass Tag:</span>
+                    <span className="text-muted-foreground">Bypass Tag:</span>
                     <span className="text-cyan-600 dark:text-cyan-400 font-semibold">_DO_NOT_CAPTURE_BLOCK</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className={effectiveTheme === 'dark' ? 'text-slate-500' : 'text-slate-400'}>Trailing Review Buffer:</span>
-                    <span className={effectiveTheme === 'dark' ? 'text-slate-300' : 'text-slate-800'}>12,000 karakter</span>
+                    <span className="text-muted-foreground">Trailing Review Buffer:</span>
+                    <span>12,000 karakter</span>
                   </div>
                 </div>
-              </div>
+              </Card>
 
               {/* Card 2: Hermes Evaluator & Mnemosyne Memory */}
-              <div className={`p-5 rounded-2xl space-y-3 border transition-colors ${
-                effectiveTheme === 'dark'
-                  ? 'bg-slate-900/40 border-slate-800'
-                  : 'bg-white border-slate-200 shadow-sm'
-              }`}>
+              <Card className="p-5 rounded-2xl space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Server className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
-                    <h3 className={`text-xs font-bold uppercase tracking-wider ${
-                      effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'
-                    }`}>Server Host Integritas (Otak & Memori)</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      Server Host Integritas (Otak & Memori)
+                    </h3>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 text-[10px] font-mono font-semibold">
-                    IDENTICAL HOST VERIFIED
-                  </span>
+                  <Badge variant="info" className="font-mono">IDENTICAL HOST VERIFIED</Badge>
                 </div>
-                <p className={`text-xs leading-relaxed ${
-                  effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'
-                }`}>
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   Hermes Evaluator dan Memori Mnemosyne berjalan pada satu server fisik yang sama untuk menjamin keselarasan penalaran agen.
                 </p>
-                <div className={`p-3 rounded-xl border font-mono text-[11px] space-y-1 ${
-                  effectiveTheme === 'dark'
-                    ? 'bg-slate-950/60 border-slate-800/80 text-slate-300'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
-                }`}>
+                <div className="p-3 rounded-xl border border-border bg-muted/40 font-mono text-[11px] space-y-1 text-foreground">
                   <div className="flex justify-between">
-                    <span className={effectiveTheme === 'dark' ? 'text-slate-500' : 'text-slate-400'}>Evaluator API:</span>
+                    <span className="text-muted-foreground">Evaluator API:</span>
                     <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{config.default_hermes_evaluator_url}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className={effectiveTheme === 'dark' ? 'text-slate-500' : 'text-slate-400'}>Mnemosyne Shared:</span>
+                    <span className="text-muted-foreground">Mnemosyne Shared:</span>
                     <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{config.default_mnemosyne_url}</span>
                   </div>
                 </div>
-              </div>
+              </Card>
             </div>
 
             {/* Card 3: Status Background Daemon & Single-Instance IPC */}
-            <div className={`p-5 rounded-2xl flex items-center justify-between border transition-colors ${
-              effectiveTheme === 'dark'
-                ? 'bg-slate-900/30 border-slate-800/70'
-                : 'bg-white border-slate-200 shadow-sm'
-            }`}>
+            <Card className="p-5 rounded-2xl flex items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <Shield className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
-                  <span className={`font-bold text-xs uppercase tracking-wider ${
-                    effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'
-                  }`}>Single-Instance IPC Daemon & Tray Active</span>
+                  <span className="font-bold text-xs uppercase tracking-wider text-foreground">
+                    Single-Instance IPC Daemon & Tray Active
+                  </span>
                 </div>
-                <p className={`text-xs ${effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'}`}>
+                <p className="text-xs text-muted-foreground">
                   Menutup jendela menjaga background watcher tetap hidup di system tray. Membuka shortcut aplikasi langsung memfokuskan jendela aktif tanpa error atau kebutuhan <i>End Task</i>.
                 </p>
               </div>
-              <button 
-                onClick={() => setActiveTab("logs")}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                  effectiveTheme === 'dark'
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300'
-                }`}
-              >
+              <Button variant="outline" onClick={() => setActiveTab("logs")}>
                 Lihat Telemetri Logs
-              </button>
-            </div>
+              </Button>
+            </Card>
           </div>
         )}
 
@@ -7235,13 +7323,15 @@ export default function App() {
 
             {/* Modal Tambah Workspace Baru (Urutan: 1. PAT & Cek Koneksi -> 2. Pilih Project Exist / Buat Baru -> 3. Pilih Folder Project Lokal) */}
             {showAddWsModal && (
-              <form onSubmit={handleCreateWorkspace} className="p-5 bg-slate-900 border border-cyan-500/30 rounded-2xl space-y-4 shadow-xl">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+              <Card className="p-5 rounded-2xl border-cyan-500/30 shadow-xl">
+              <form onSubmit={handleCreateWorkspace} className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-border">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
                     {editingWorkspaceIndex !== null ? "Edit Konfigurasi Workspace & Git Remote" : "Pendaftaran Workspace Baru (Hubungkan .agents ke Project Lokal)"}
                   </h4>
-                  <button 
-                    type="button" 
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
                     onClick={() => {
                       setShowAddWsModal(false);
                       setEditingWorkspaceIndex(null);
@@ -7255,25 +7345,25 @@ export default function App() {
                       setRemoteProjectsList([]);
                       setProjectSearchQuery('');
                     }}
-                    className="text-slate-400 hover:text-white"
+                    title="Tutup"
                   >
                     <X className="w-4 h-4" />
-                  </button>
+                  </Button>
                 </div>
 
                 {/* LANGKAH 1: KONEKSI GIT & PERSONAL ACCESS TOKEN (PAT) */}
-                <div className={`p-4 rounded-xl space-y-3 border transition-colors ${effectiveTheme === "dark" ? "bg-slate-950/70 border-cyan-500/30" : "bg-slate-50 border-cyan-500/40 shadow-xs"}`}>
+                <div className="p-4 rounded-xl space-y-3 border border-cyan-500/30 bg-muted/40">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                      <Key className="w-4 h-4 text-cyan-400" /> LANGKAH 1: Masukkan PAT & Cek Koneksi Git
+                    <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <Key className="w-4 h-4 text-cyan-500" /> LANGKAH 1: Masukkan PAT & Cek Koneksi Git
                     </span>
-                    <span className="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-2 py-0.5 rounded border border-cyan-700/50">OTENTIKASI</span>
+                    <Badge variant="info" className="font-mono">OTENTIKASI</Badge>
                   </div>
 
                   <div className="grid grid-cols-12 gap-3">
                     <div className="col-span-3 space-y-1">
-                      <label className="text-[11px] text-slate-400">Provider Git</label>
-                      <select 
+                      <label className="text-[11px] text-muted-foreground">Provider Git</label>
+                      <Select
                         value={newWsGitProvider}
                         onChange={(e) => {
                           const p = e.target.value;
@@ -7284,41 +7374,39 @@ export default function App() {
                             setNewWsGitBaseUrl('http://172.168.1.33');
                           }
                         }}
-                        className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-cyan-300 focus:outline-none"
+                        className="font-mono"
                       >
                         <option value="gitlab">GitLab (Self-Hosted)</option>
                         <option value="github">GitHub</option>
-                      </select>
+                      </Select>
                     </div>
 
                     <div className="col-span-4 space-y-1">
-                      <label className="text-[11px] text-slate-400">Git Base Server URL</label>
-                      <input 
-                        type="text" 
+                      <label className="text-[11px] text-muted-foreground">Git Base Server URL</label>
+                      <Input
                         placeholder={newWsGitProvider === 'gitlab' ? "http://172.168.1.33" : "https://api.github.com"}
                         value={newWsGitBaseUrl}
                         onChange={(e) => setNewWsGitBaseUrl(e.target.value)}
-                        className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-cyan-300 focus:outline-none"
+                        className="font-mono"
                         required
                       />
                     </div>
 
                     <div className="col-span-5 space-y-1">
-                      <label className="text-[11px] text-slate-400">Git Access Token (Project Token / PAT)</label>
+                      <label className="text-[11px] text-muted-foreground">Git Access Token (Project Token / PAT)</label>
                       <div className="flex items-center gap-2">
-                        <input 
-                          type="password" 
+                        <Input
+                          type="password"
                           placeholder="Project Access Token atau PAT..."
                           value={newWsGitToken}
                           onChange={(e) => setNewWsGitToken(e.target.value)}
-                          className="flex-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-cyan-300 focus:outline-none"
+                          className="flex-1 font-mono"
                           required
                         />
-                        <button
-                          type="button"
+                        <Button
                           onClick={handleTestGitConnection}
                           disabled={testingGit || loadingProjects}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-semibold shadow-sm transition-all whitespace-nowrap"
+                          className="bg-cyan-600 hover:bg-cyan-500 text-white"
                         >
                           {testingGit || loadingProjects ? (
                             <>
@@ -7331,7 +7419,7 @@ export default function App() {
                               <span>Cek Koneksi</span>
                             </>
                           )}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -7577,8 +7665,8 @@ export default function App() {
 
                 {/* Footer Buttons */}
                 <div className="flex items-center justify-end gap-3 pt-2">
-                  <button 
-                    type="button" 
+                  <Button
+                    variant="ghost"
                     onClick={() => {
                       setShowAddWsModal(false);
                       setEditingWorkspaceIndex(null);
@@ -7592,36 +7680,30 @@ export default function App() {
                       setRemoteProjectsList([]);
                       setProjectSearchQuery('');
                     }}
-                    className="px-3.5 py-2 text-xs text-slate-400 hover:text-white"
                   >
                     Batal
-                  </button>
-                  <button 
+                  </Button>
+                  <Button
                     type="submit"
                     disabled={isSubmittingWorkspace || !newWsName.trim() || !newWsPath.trim()}
-                    className={`px-5 py-2 rounded-lg text-xs font-bold shadow-md flex items-center gap-2 transition-all ${
-                      isSubmittingWorkspace 
-                        ? 'bg-cyan-800 text-cyan-200 cursor-not-allowed' 
-                        : (!newWsName.trim() || !newWsPath.trim())
-                          ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
-                          : 'bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer'
-                    }`}
+                    className="px-5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold"
                   >
                     {isSubmittingWorkspace ? (
-                      <RefreshCw className="w-4 h-4 text-cyan-300 animate-spin" />
+                      <RefreshCw className="w-4 h-4 animate-spin" />
                     ) : (
-                      <CheckCircle className={`w-4 h-4 ${(!newWsName.trim() || !newWsPath.trim()) ? 'text-slate-500' : 'text-white'}`} />
+                      <CheckCircle className="w-4 h-4" />
                     )}
                     <span>
-                      {isSubmittingWorkspace 
+                      {isSubmittingWorkspace
                         ? "Menghubungkan Workspace..."
-                        : editingWorkspaceIndex !== null 
-                          ? "Simpan & Sinkronkan Workspace" 
+                        : editingWorkspaceIndex !== null
+                          ? "Simpan & Sinkronkan Workspace"
                           : "Hubungkan Workspace (Zero-Footprint Context)"}
                     </span>
-                  </button>
+                  </Button>
                 </div>
               </form>
+              </Card>
             )}
 
             {/* Split-Pane Hierarchy: Panel Kiri (Daftar Workspaces) + Panel Kanan (Detail Struktur Project) */}
@@ -8296,107 +8378,99 @@ export default function App() {
 
             {/* Modal Tambah Remote SSH Host (Isolated Key & One-Time Password) */}
             {showAddSshModal && (
-              <form onSubmit={handleProvisionSsh} className={`p-5 rounded-2xl space-y-4 border transition-colors ${effectiveTheme === "dark" ? "bg-slate-900 border-indigo-500/40 shadow-2xl" : "bg-white border-slate-200 shadow-xl"}`}>
-                <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <Card className="p-5 rounded-2xl border-indigo-500/40 shadow-xl">
+              <form onSubmit={handleProvisionSsh} className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-border">
                   <div className="flex items-center gap-2">
-                    <Terminal className="w-5 h-5 text-indigo-400" />
+                    <Terminal className="w-5 h-5 text-indigo-500" />
                     <div>
-                      <h4 className={`text-sm font-bold uppercase tracking-wider ${effectiveTheme === "dark" ? "text-indigo-400" : "text-indigo-700"}`}>
+                      <h4 className="text-sm font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                         {editingSshHost ? `Edit Remote SSH Host: ${editingSshHost.alias}` : 'Tambah Remote SSH Host (Multi-Target MCP Gateway)'}
                       </h4>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-muted-foreground">
                         {editingSshHost ? 'Perbarui metadata host atau masukkan password jika ingin memasang ulang SSH key.' : 'HHG membuat kunci Ed25519 terisolasi dan menempelkannya ke VM target. Password tidak disimpan!'}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddSshModal(false)}
-                    className="p-1 text-slate-400 hover:text-slate-200"
-                  >
+                  <Button variant="ghost" size="icon-xs" onClick={() => setShowAddSshModal(false)} title="Tutup">
                     <X className="w-4 h-4" />
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Host Alias / Tag *</label>
-                    <input
-                      type="text"
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Host Alias / Tag *</label>
+                    <Input
                       placeholder="misal: simgos-prod / simgos-dev"
                       value={sshAlias}
                       onChange={(e) => setSshAlias(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                      className="font-mono"
                       required
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">IP Address / Hostname *</label>
-                    <input
-                      type="text"
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">IP Address / Hostname *</label>
+                    <Input
                       placeholder="misal: 172.168.1.6"
                       value={sshHost}
                       onChange={(e) => setSshHost(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                      className="font-mono"
                       required
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Port SSH</label>
-                    <input
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Port SSH</label>
+                    <Input
                       type="number"
                       value={sshPort}
                       onChange={(e) => setSshPort(parseInt(e.target.value) || 22)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                      className="font-mono"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Username Remote *</label>
-                    <input
-                      type="text"
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Username Remote *</label>
+                    <Input
                       placeholder="misal: agus / devops"
                       value={sshUser}
                       onChange={(e) => setSshUser(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                      className="font-mono"
                       required
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Password (One-Time Setup)</label>
-                    <input
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Password (One-Time Setup)</label>
+                    <Input
                       type="password"
                       placeholder="Hanya untuk copy key awal..."
                       value={sshPasswordTemp}
                       onChange={(e) => setSshPasswordTemp(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                      className="font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Environment Tier</label>
-                    <select
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Environment Tier</label>
+                    <Select
                       value={sshTier}
                       onChange={(e: any) => setSshTier(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border font-semibold ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
+                      className="font-semibold"
                     >
                       <option value="development">Development (Testing & Staging)</option>
                       <option value="production">Production (Live Host)</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Kategori Host (Opsional)</label>
-                    <input
-                      type="text"
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Kategori Host (Opsional)</label>
+                    <Input
                       list="ssh-category-presets"
                       placeholder="misal: SIMGOS / Display / IoT"
                       value={sshCategory}
                       onChange={(e) => setSshCategory(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
                     />
                     <datalist id="ssh-category-presets">
                       {SSH_CATEGORY_PRESETS.map((preset) => (
@@ -8405,13 +8479,11 @@ export default function App() {
                     </datalist>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">Deskripsi Host (Opsional)</label>
-                    <input
-                      type="text"
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Deskripsi Host (Opsional)</label>
+                    <Input
                       placeholder="misal: VM Almalinux Production SIMGOS2 Apps"
                       value={sshDesc}
                       onChange={(e) => setSshDesc(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
                     />
                   </div>
                   <div className="flex items-center gap-3 pt-4">
@@ -8422,9 +8494,9 @@ export default function App() {
                       onChange={(e) => setSshAllowElevated(e.target.checked)}
                       className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
                     />
-                    <label htmlFor="allowElevated" className="text-xs text-slate-300 cursor-pointer">
-                      <span className="font-semibold text-amber-300">Izinkan Mode Elevated (Sudo/Write)</span>
-                      <p className="text-[10px] text-slate-500">Default: Non-aktif (Read-Only Mode untuk keamanan).</p>
+                    <label htmlFor="allowElevated" className="text-xs text-foreground cursor-pointer">
+                      <span className="font-semibold text-amber-600 dark:text-amber-300">Izinkan Mode Elevated (Sudo/Write)</span>
+                      <p className="text-[10px] text-muted-foreground">Default: Non-aktif (Read-Only Mode untuk keamanan).</p>
                     </label>
                   </div>
                 </div>
@@ -8456,35 +8528,31 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-                  <button
-                    type="button"
+                <div className="flex items-center justify-between pt-2 border-t border-border">
+                  <Button
+                    variant="outline"
                     onClick={handleTestSshModal}
                     disabled={isTestingSsh || isProvisioningSsh}
-                    className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 hover:border-amber-500/60 disabled:opacity-50 rounded-lg text-xs font-semibold shadow-sm transition-all"
                   >
-                    {isTestingSsh ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5 text-amber-400" />}
+                    {isTestingSsh ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-500" /> : <Zap className="w-3.5 h-3.5 text-amber-500" />}
                     {isTestingSsh ? 'Sedang Menguji Koneksi SSH...' : 'Uji Koneksi SSH'}
-                  </button>
+                  </Button>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowAddSshModal(false)}
-                      className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200"
-                    >
+                    <Button variant="ghost" onClick={() => setShowAddSshModal(false)}>
                       Batal
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      variant="indigo"
                       type="submit"
                       disabled={isProvisioningSsh || isTestingSsh}
-                      className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-md transition-all"
                     >
                       {isProvisioningSsh ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
                       {isProvisioningSsh ? 'Sedang Memasangkan SSH Key...' : (editingSshHost ? 'Perbarui Host & Kunci' : 'Simpan & Pasangkan Host')}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </form>
+              </Card>
             )}
 
             {/* KONTEN SUB-SECTION: REMOTE SSH MANAGER */}
@@ -8778,143 +8846,130 @@ export default function App() {
               <div className="space-y-4">
                 {/* Modal Tambah/Edit Router MikroTik */}
                 {showAddMikrotikModal && (
-                  <form onSubmit={handleSaveMikrotikRouter} className={`p-5 rounded-2xl space-y-4 border transition-colors ${effectiveTheme === "dark" ? "bg-slate-900 border-amber-500/40 shadow-2xl" : "bg-white border-slate-200 shadow-xl"}`}>
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <Card className="p-5 rounded-2xl border-amber-500/40 shadow-xl">
+                  <form onSubmit={handleSaveMikrotikRouter} className="space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-border">
                       <div className="flex items-center gap-2">
-                        <Router className="w-5 h-5 text-amber-400" />
+                        <Router className="w-5 h-5 text-amber-500" />
                         <div>
-                          <h4 className={`text-sm font-bold uppercase tracking-wider ${effectiveTheme === "dark" ? "text-amber-400" : "text-amber-700"}`}>
+                          <h4 className="text-sm font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                             {editingMikrotikRouter ? `Edit Router MikroTik: ${editingMikrotikRouter.alias}` : 'Daftarkan Router MikroTik Baru (RouterOS Vault)'}
                           </h4>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-muted-foreground">
                             Koneksi TCP socket native ke RouterOS API (port 8728) tanpa ketergantungan Python di laptop.
                           </p>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowAddMikrotikModal(false)}
-                        className="p-1 text-slate-400 hover:text-slate-200"
-                      >
+                      <Button variant="ghost" size="icon-xs" onClick={() => setShowAddMikrotikModal(false)} title="Tutup">
                         <X className="w-4 h-4" />
-                      </button>
+                      </Button>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Router Alias / Tag *</label>
-                        <input
-                          type="text"
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Router Alias / Tag *</label>
+                        <Input
                           value={mtkAlias}
                           onChange={(e) => setMtkAlias(e.target.value)}
                           placeholder="misal: mtk-chr atau mtk-core"
-                          className="w-full px-3 py-2 bg-slate-950/50 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono focus:border-amber-500 focus:outline-none"
+                          className="font-mono"
                           required
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Host IP Router *</label>
-                        <input
-                          type="text"
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Host IP Router *</label>
+                        <Input
                           value={mtkHost}
                           onChange={(e) => setMtkHost(e.target.value)}
                           placeholder="misal: 10.10.1.4"
-                          className="w-full px-3 py-2 bg-slate-950/50 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono focus:border-amber-500 focus:outline-none"
+                          className="font-mono"
                           required
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Port API (Binary Socket)</label>
-                        <input
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Port API (Binary Socket)</label>
+                        <Input
                           type="number"
                           value={mtkPort}
                           onChange={(e) => setMtkPort(parseInt(e.target.value, 10) || 8728)}
                           placeholder="8728"
-                          className="w-full px-3 py-2 bg-slate-950/50 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono focus:border-amber-500 focus:outline-none"
+                          className="font-mono"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Username RouterOS *</label>
-                        <input
-                          type="text"
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Username RouterOS *</label>
+                        <Input
                           value={mtkUser}
                           onChange={(e) => setMtkUser(e.target.value)}
                           placeholder="admin"
-                          className="w-full px-3 py-2 bg-slate-950/50 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono focus:border-amber-500 focus:outline-none"
+                          className="font-mono"
                           required
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
                           Password {editingMikrotikRouter ? '(Kosongkan jika tidak diubah)' : '*'}
                         </label>
-                        <input
+                        <Input
                           type="password"
                           value={mtkPassword}
                           onChange={(e) => setMtkPassword(e.target.value)}
                           placeholder={editingMikrotikRouter ? "••••••••" : "Password Router"}
-                          className="w-full px-3 py-2 bg-slate-950/50 border border-slate-700 rounded-lg text-xs text-slate-200 font-mono focus:border-amber-500 focus:outline-none"
+                          className="font-mono"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Klasifikasi Tier</label>
-                        <select
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Klasifikasi Tier</label>
+                        <Select
                           value={mtkTier}
                           onChange={(e) => setMtkTier(e.target.value as any)}
-                          className="w-full px-3 py-2 bg-slate-950/50 border border-slate-700 rounded-lg text-xs text-slate-200 focus:border-amber-500 focus:outline-none"
                         >
                           <option value="production">PRODUCTION (Core/CHR)</option>
                           <option value="development">DEVELOPMENT (Lab/Simulasi)</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">Keterangan / Catatan Router</label>
-                      <input
-                        type="text"
+                      <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Keterangan / Catatan Router</label>
+                      <Input
                         value={mtkDesc}
                         onChange={(e) => setMtkDesc(e.target.value)}
                         placeholder="misal: MikroTik CHR Gateway & Traffic Monitor RSUD"
-                        className="w-full px-3 py-2 bg-slate-950/50 border border-slate-700 rounded-lg text-xs text-slate-200 focus:border-amber-500 focus:outline-none"
                       />
                     </div>
 
                     {/* Notification Toast Standard: hasil uji koneksi disampaikan via Toast resmi, tanpa banner ganda */}
 
-                    <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
-                      <button
-                        type="button"
+                    <div className="flex items-center justify-between pt-3 border-t border-border">
+                      <Button
+                        variant="outline"
                         onClick={handleTestMikrotikModal}
                         disabled={isTestingMikrotik || !mtkHost.trim()}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 disabled:opacity-50 text-slate-200 rounded-lg text-xs font-semibold shadow-sm transition-all"
                       >
-                        {isTestingMikrotik ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" /> : <Zap className="w-3.5 h-3.5 text-amber-400" />}
+                        {isTestingMikrotik ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-500" /> : <Zap className="w-3.5 h-3.5 text-amber-500" />}
                         {isTestingMikrotik ? 'Menguji Socket RouterOS...' : 'Uji Koneksi RouterOS'}
-                      </button>
+                      </Button>
 
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setShowAddMikrotikModal(false)}
-                          className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold"
-                        >
+                        <Button variant="ghost" onClick={() => setShowAddMikrotikModal(false)}>
                           Batal
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="submit"
                           disabled={isSavingMikrotik}
-                          className="flex items-center gap-1.5 px-4 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-sm"
+                          className="bg-amber-600 hover:bg-amber-500 text-white"
                         >
                           {isSavingMikrotik && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                           {editingMikrotikRouter ? 'Perbarui Router' : 'Simpan Router MikroTik'}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </form>
+                  </Card>
                 )}
 
                 {/* Panel Router MikroTik Managed Grid */}
@@ -9133,85 +9188,86 @@ export default function App() {
             {mcpHubSection === 'db' && (
               <div className="space-y-4">
                 {showAddDbModal && (
-                  <form onSubmit={handleSaveDbConn} className={`p-5 rounded-2xl space-y-4 border transition-colors ${effectiveTheme === 'dark' ? 'bg-slate-900 border-cyan-500/40 shadow-2xl' : 'bg-white border-slate-200 shadow-xl'}`}>
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <Card className="p-5 rounded-2xl border-cyan-500/40 shadow-xl">
+                  <form onSubmit={handleSaveDbConn} className="space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-border">
                       <div className="flex items-center gap-2">
-                        <Database className="w-5 h-5 text-cyan-400" />
+                        <Database className="w-5 h-5 text-cyan-500" />
                         <div>
-                          <h4 className={`text-sm font-bold uppercase tracking-wider ${effectiveTheme === 'dark' ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                          <h4 className="text-sm font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
                             {editingDbConn ? `Edit Koneksi DB: ${editingDbConn.alias}` : 'Tambah Koneksi Database (db-gateway MCP)'}
                           </h4>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-muted-foreground">
                             Output compact TSV hemat token, default LIMIT 50, dan READ-ONLY sejati di level DB.
                           </p>
                         </div>
                       </div>
-                      <button type="button" onClick={() => setShowAddDbModal(false)} className="p-1 text-slate-400 hover:text-slate-200">
+                      <Button variant="ghost" size="icon-xs" onClick={() => setShowAddDbModal(false)} title="Tutup">
                         <X className="w-4 h-4" />
-                      </button>
+                      </Button>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Alias Koneksi *</label>
-                        <input type="text" required value={dbAlias} onChange={(e) => setDbAlias(e.target.value)} placeholder="misal: simgos-db-prod" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Alias Koneksi *</label>
+                        <Input required value={dbAlias} onChange={(e) => setDbAlias(e.target.value)} placeholder="misal: simgos-db-prod" className="font-mono" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Engine</label>
-                        <select value={dbEngine} onChange={(e: any) => { const eng = e.target.value; setDbEngine(eng); if (!editingDbConn) setDbPort(eng === 'postgres' ? 5432 : 3306); }} className={`w-full px-3 py-2 rounded-lg text-xs border font-semibold ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Engine</label>
+                        <Select value={dbEngine} onChange={(e: any) => { const eng = e.target.value; setDbEngine(eng); if (!editingDbConn) setDbPort(eng === 'postgres' ? 5432 : 3306); }} className="font-semibold">
                           <option value="mysql">MySQL / MariaDB</option>
                           <option value="postgres">PostgreSQL</option>
-                        </select>
+                        </Select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Host / IP *</label>
-                        <input type="text" required value={dbHost} onChange={(e) => setDbHost(e.target.value)} placeholder="172.168.1.4" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Host / IP *</label>
+                        <Input required value={dbHost} onChange={(e) => setDbHost(e.target.value)} placeholder="172.168.1.4" className="font-mono" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Port</label>
-                        <input type="number" value={dbPort} onChange={(e) => setDbPort(parseInt(e.target.value) || (dbEngine === 'postgres' ? 5432 : 3306))} className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Port</label>
+                        <Input type="number" value={dbPort} onChange={(e) => setDbPort(parseInt(e.target.value) || (dbEngine === 'postgres' ? 5432 : 3306))} className="font-mono" />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Username *</label>
-                        <input type="text" required value={dbUser} onChange={(e) => setDbUser(e.target.value)} placeholder="root / readonly" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Username *</label>
+                        <Input required value={dbUser} onChange={(e) => setDbUser(e.target.value)} placeholder="root / readonly" className="font-mono" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Password</label>
-                        <input type="password" value={dbPassword} onChange={(e) => setDbPassword(e.target.value)} placeholder={editingDbConn ? 'Kosongkan jika tidak diubah' : 'Password DB'} className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Password</label>
+                        <Input type="password" value={dbPassword} onChange={(e) => setDbPassword(e.target.value)} placeholder={editingDbConn ? 'Kosongkan jika tidak diubah' : 'Password DB'} className="font-mono" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Default Database (Opsional)</label>
-                        <input type="text" value={dbDatabase} onChange={(e) => setDbDatabase(e.target.value)} placeholder="misal: master / pendaftaran" className={`w-full px-3 py-2 rounded-lg text-xs border font-mono ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Default Database (Opsional)</label>
+                        <Input value={dbDatabase} onChange={(e) => setDbDatabase(e.target.value)} placeholder="misal: master / pendaftaran" className="font-mono" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Environment Tier</label>
-                        <select value={dbTier} onChange={(e: any) => setDbTier(e.target.value)} className={`w-full px-3 py-2 rounded-lg text-xs border font-semibold ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Environment Tier</label>
+                        <Select value={dbTier} onChange={(e: any) => setDbTier(e.target.value)} className="font-semibold">
                           <option value="production">Production (Live DB)</option>
                           <option value="development">Development (Testing/UAT)</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Kategori (Opsional)</label>
-                        <input type="text" list="db-category-presets" value={dbCategory} onChange={(e) => setDbCategory(e.target.value)} placeholder="SIMGOS / Infrastruktur" className={`w-full px-3 py-2 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Kategori (Opsional)</label>
+                        <Input list="db-category-presets" value={dbCategory} onChange={(e) => setDbCategory(e.target.value)} placeholder="SIMGOS / Infrastruktur" />
                         <datalist id="db-category-presets">
                           {SSH_CATEGORY_PRESETS.map((p) => <option key={p} value={p} />)}
                         </datalist>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">Deskripsi (Opsional)</label>
-                        <input type="text" value={dbDesc} onChange={(e) => setDbDesc(e.target.value)} placeholder="DB Utama SIMGOSv2" className={`w-full px-3 py-2 rounded-lg text-xs border ${effectiveTheme === 'dark' ? 'bg-slate-950 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Deskripsi (Opsional)</label>
+                        <Input value={dbDesc} onChange={(e) => setDbDesc(e.target.value)} placeholder="DB Utama SIMGOSv2" />
                       </div>
                       <div className="flex items-center gap-3 pt-4">
                         <input type="checkbox" id="dbAllowElevated" checked={dbAllowElevated} onChange={(e) => setDbAllowElevated(e.target.checked)} className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500" />
-                        <label htmlFor="dbAllowElevated" className="text-xs text-slate-300 cursor-pointer">
-                          <span className="font-semibold text-amber-300">Izinkan Write / Full SQL</span>
-                          <p className="text-[10px] text-slate-500">Default: READ-ONLY sejati di level DB.</p>
+                        <label htmlFor="dbAllowElevated" className="text-xs text-foreground cursor-pointer">
+                          <span className="font-semibold text-amber-600 dark:text-amber-300">Izinkan Write / Full SQL</span>
+                          <p className="text-[10px] text-muted-foreground">Default: READ-ONLY sejati di level DB.</p>
                         </label>
                       </div>
                     </div>
@@ -9224,20 +9280,21 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-                      <button type="button" onClick={handleTestDbModal} disabled={isTestingDb || isSavingDb} className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold">
-                        {isTestingDb ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5 text-amber-400" />}
+                    <div className="flex items-center justify-between pt-2 border-t border-border">
+                      <Button variant="outline" onClick={handleTestDbModal} disabled={isTestingDb || isSavingDb}>
+                        {isTestingDb ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-500" /> : <Zap className="w-3.5 h-3.5 text-amber-500" />}
                         {isTestingDb ? 'Menguji...' : 'Uji Koneksi DB'}
-                      </button>
+                      </Button>
                       <div className="flex items-center gap-2">
-                        <button type="button" onClick={() => setShowAddDbModal(false)} className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200">Batal</button>
-                        <button type="submit" disabled={isSavingDb || isTestingDb} className="flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold">
+                        <Button variant="ghost" onClick={() => setShowAddDbModal(false)}>Batal</Button>
+                        <Button type="submit" disabled={isSavingDb || isTestingDb} className="bg-cyan-600 hover:bg-cyan-500 text-white">
                           {isSavingDb ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
                           {isSavingDb ? 'Menyimpan...' : (editingDbConn ? 'Perbarui DB' : 'Simpan Koneksi DB')}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </form>
+                  </Card>
                 )}
 
                 <div className={`p-4 rounded-2xl border transition-all ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-cyan-500/30 shadow-md' : 'bg-white border-slate-200/90 shadow-xs'}`}>
@@ -9657,82 +9714,79 @@ export default function App() {
                   </div>
                 ) : (
                   <>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left font-mono text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-500 uppercase">
-                          <th className="py-2 px-3">Waktu (WITA)</th>
-                          <th className="py-2 px-3">Target / Host</th>
-                          <th className="py-2 px-3">Tool</th>
-                          <th className="py-2 px-3">Perintah / Ringkasan Aksi</th>
-                          <th className="py-2 px-3">Mode</th>
-                          <th className="py-2 px-3">Status</th>
-                          <th className="py-2 px-3 text-right">Durasi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+                  <div className="rounded-xl border border-border overflow-hidden">
+                    <Table className="font-mono">
+                      <TableHeader>
+                        <TableRow className="hover:bg-transparent text-[10px] uppercase">
+                          <TableHead>Waktu (WITA)</TableHead>
+                          <TableHead>Target / Host</TableHead>
+                          <TableHead>Tool</TableHead>
+                          <TableHead>Perintah / Ringkasan Aksi</TableHead>
+                          <TableHead>Mode</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead className="text-right">Durasi</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {paginatedAuditLogs.map((entry, idx) => {
                             const isBlocked = entry.status.includes('BLOCKED');
                             const isSuccess = entry.status === 'SUCCESS';
                             const { timeStr, dateStr } = formatAuditDateTime(entry.timestamp);
 
                             return (
-                              <tr key={`${entry.timestamp}-${(safeAuditPage - 1) * mcpAuditPageSize + idx}`} onClick={() => setSelectedAuditEntry(entry)} className={`cursor-pointer transition-colors group ${effectiveTheme === "dark" ? "hover:bg-slate-800/40" : "hover:bg-slate-50"}`}>
-                                <td className="py-2 px-3 whitespace-nowrap">
-                                  <div className={`font-semibold text-[11px] font-mono ${effectiveTheme === 'dark' ? 'text-slate-200' : 'text-slate-800'}`}>
-                                    {timeStr} <span className="text-[9px] text-slate-400 font-normal">WITA</span>
+                              <TableRow
+                                key={`${entry.timestamp}-${(safeAuditPage - 1) * mcpAuditPageSize + idx}`}
+                                onClick={() => setSelectedAuditEntry(entry)}
+                                className="cursor-pointer group"
+                              >
+                                <TableCell className="whitespace-nowrap">
+                                  <div className="font-semibold text-[11px] font-mono text-foreground">
+                                    {timeStr} <span className="text-[9px] text-muted-foreground font-normal">WITA</span>
                                   </div>
-                                  <div className="text-[10px] text-slate-400">
+                                  <div className="text-[10px] text-muted-foreground">
                                     {dateStr}
                                   </div>
-                                </td>
-                                <td className="py-2 px-3 font-semibold text-indigo-400 whitespace-nowrap">
+                                </TableCell>
+                                <TableCell className="font-semibold text-indigo-500 dark:text-indigo-400 whitespace-nowrap">
                                   {entry.target || 'local'}
                                   {entry.target_ip && entry.target_ip !== 'local' && entry.target_ip !== 'unknown' && (
-                                    <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400 max-w-[220px] truncate" title={entry.target_ip}>
+                                    <span className="block text-[10px] font-normal text-muted-foreground max-w-[220px] truncate" title={entry.target_ip}>
                                       {entry.target_ip}
                                     </span>
                                   )}
-                                </td>
-                                <td className="py-2 px-3 text-cyan-400 whitespace-nowrap font-bold">
+                                </TableCell>
+                                <TableCell className="text-cyan-600 dark:text-cyan-400 whitespace-nowrap font-bold">
                                   {entry.tool}
-                                </td>
-                                <td className={`py-2 px-3 max-w-[280px] truncate ${effectiveTheme === 'dark' ? 'text-slate-200' : 'text-slate-800'}`} title={entry.action_summary}>
+                                </TableCell>
+                                <TableCell className="max-w-[280px] truncate text-foreground" title={entry.action_summary}>
                                   {entry.action_summary}
-                                </td>
-                                <td className="py-2 px-3 whitespace-nowrap">
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono border ${
-                                    entry.mode === 'FULL'
-                                      ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89]')
-                                      : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800' : 'bg-white text-slate-700 border-slate-200 shadow-xs')
-                                  }`}>
+                                </TableCell>
+                                <TableCell className="whitespace-nowrap">
+                                  <Badge variant={entry.mode === 'FULL' ? 'warning' : 'outline'} className="font-mono">
                                     {entry.mode || 'FULL'}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 whitespace-nowrap">
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono border ${
-                                    isSuccess
-                                      ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
-                                      : isBlocked
-                                      ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
-                                      : (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89]')
-                                  }`}>
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="whitespace-nowrap">
+                                  <Badge
+                                    variant={isSuccess ? 'success' : isBlocked ? 'destructive' : 'warning'}
+                                    className="font-mono"
+                                  >
                                     {entry.status}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 text-right text-slate-400 whitespace-nowrap">
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right text-muted-foreground whitespace-nowrap">
                                   <div className="flex items-center justify-end gap-2">
                                     <span>{entry.duration_ms} ms</span>
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono border bg-slate-100 dark:bg-slate-800 text-indigo-400 border-slate-300 dark:border-slate-700 group-hover:border-indigo-500 transition-colors">
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono border border-border bg-muted text-indigo-500 dark:text-indigo-400 group-hover:border-indigo-500 transition-colors">
                                       Detail &rarr;
                                     </span>
                                   </div>
-                                </td>
-                              </tr>
+                                </TableCell>
+                              </TableRow>
                             );
                           })}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
                   <div className={`mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs font-mono ${effectiveTheme === "dark" ? "border-slate-800 text-slate-400" : "border-slate-200 text-slate-600"}`}>
                     <div className="flex flex-wrap items-center gap-3">
@@ -9842,87 +9896,69 @@ export default function App() {
                 {/* MODAL VIEW DETAILS MCP AUDIT LOG ENTRY */}
                 {selectedAuditEntry && (
                   <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-                    <div className={`w-full max-w-xl rounded-2xl border p-5 shadow-2xl transition-all ${
-                      effectiveTheme === "dark" ? "bg-slate-900 border-slate-700 text-slate-100" : "bg-white border-slate-200 text-slate-800"
-                    }`}>
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-700/50 mb-4">
+                    <Card className="w-full max-w-xl rounded-2xl p-5 shadow-2xl">
+                      <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
                         <div className="flex items-center gap-2">
-                          <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                          <h3 className="font-bold text-sm tracking-wide">Detail Forensik Audit MCP</h3>
+                          <ShieldCheck className="w-5 h-5 text-emerald-500" />
+                          <h3 className="font-bold text-sm tracking-wide text-foreground">Detail Forensik Audit MCP</h3>
                         </div>
-                        <button
-                          onClick={() => setSelectedAuditEntry(null)}
-                          className={`p-1 rounded-lg transition-colors ${effectiveTheme === "dark" ? "text-slate-400 hover:text-slate-100 hover:bg-slate-800" : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"}`}
-                        >
+                        <Button variant="ghost" size="icon-xs" onClick={() => setSelectedAuditEntry(null)} title="Tutup">
                           <X className="w-4 h-4" />
-                        </button>
+                        </Button>
                       </div>
 
                       <div className="space-y-3 font-mono text-xs">
-                        <div className={`grid grid-cols-2 gap-2 p-3 rounded-lg border ${
-                          effectiveTheme === "dark" ? "bg-slate-950/60 border-slate-800" : "bg-slate-50 border-slate-200"
-                        }`}>
+                        <div className="grid grid-cols-2 gap-2 p-3 rounded-lg border border-border bg-muted/40">
                           <div>
-                            <span className="text-[10px] text-slate-500 uppercase block">Waktu Eksekusi</span>
-                            <span className={`font-semibold ${effectiveTheme === "dark" ? "text-slate-300" : "text-slate-700"}`}>
+                            <span className="text-[10px] text-muted-foreground uppercase block">Waktu Eksekusi</span>
+                            <span className="font-semibold text-foreground">
                               {formatAuditDateTime(selectedAuditEntry.timestamp).dateStr} &bull; {formatAuditDateTime(selectedAuditEntry.timestamp).timeStr} WITA
                             </span>
                           </div>
                           <div>
-                            <span className="text-[10px] text-slate-500 uppercase block">Klien & Tipe Server</span>
-                            <span className={effectiveTheme === "dark" ? "text-slate-300" : "text-slate-700"}>
-                              {selectedAuditEntry.client || "IDE"} Agent &bull; <span className="uppercase font-semibold text-emerald-500">{selectedAuditEntry.server_type || "MCP"}</span>
+                            <span className="text-[10px] text-muted-foreground uppercase block">Klien & Tipe Server</span>
+                            <span className="text-foreground">
+                              {selectedAuditEntry.client || "IDE"} Agent &bull; <span className="uppercase font-semibold text-emerald-600 dark:text-emerald-400">{selectedAuditEntry.server_type || "MCP"}</span>
                             </span>
                           </div>
                           <div>
-                            <span className="text-[10px] text-slate-500 uppercase block">Target / Server ID</span>
-                            <span className="text-indigo-400 font-bold">{selectedAuditEntry.target || selectedAuditEntry.server_id || "local"} ({selectedAuditEntry.target_ip || "local"})</span>
+                            <span className="text-[10px] text-muted-foreground uppercase block">Target / Server ID</span>
+                            <span className="text-indigo-500 dark:text-indigo-400 font-bold">{selectedAuditEntry.target || selectedAuditEntry.server_id || "local"} ({selectedAuditEntry.target_ip || "local"})</span>
                           </div>
                           <div>
-                            <span className="text-[10px] text-slate-500 uppercase block">Tool & Durasi</span>
-                            <span className="text-cyan-400 font-semibold">{selectedAuditEntry.tool}</span> &bull; <span className="text-slate-400">{selectedAuditEntry.duration_ms} ms</span>
+                            <span className="text-[10px] text-muted-foreground uppercase block">Tool & Durasi</span>
+                            <span className="text-cyan-600 dark:text-cyan-400 font-semibold">{selectedAuditEntry.tool}</span> &bull; <span className="text-muted-foreground">{selectedAuditEntry.duration_ms} ms</span>
                           </div>
                         </div>
 
                         <div>
-                          <span className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Perintah / Ringkasan Aksi (Input):</span>
-                          <pre className={`p-2.5 rounded-lg border whitespace-pre-wrap break-all select-all font-mono ${
-                            effectiveTheme === "dark" ? "bg-slate-950 border-slate-800 text-cyan-300" : "bg-slate-100 border-slate-200 text-slate-800"
-                          }`}>
+                          <span className="text-[10px] text-muted-foreground uppercase font-bold block mb-1">Perintah / Ringkasan Aksi (Input):</span>
+                          <pre className="p-2.5 rounded-lg border border-border bg-muted/50 text-foreground whitespace-pre-wrap break-all select-all font-mono">
                             {selectedAuditEntry.action_summary}
                           </pre>
                         </div>
 
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-[10px] text-slate-400 uppercase font-bold">Hasil Server (Output Preview):</span>
+                            <span className="text-[10px] text-muted-foreground uppercase font-bold">Hasil Server (Output Preview):</span>
                             {typeof selectedAuditEntry.exit_code === "number" && (
-                              <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${
-                                selectedAuditEntry.exit_code === 0 ? "bg-emerald-950 text-emerald-400 border border-emerald-800" : "bg-rose-950 text-rose-400 border border-rose-800"
-                              }`}>
+                              <Badge variant={selectedAuditEntry.exit_code === 0 ? "success" : "destructive"} className="font-mono">
                                 Exit Code: {selectedAuditEntry.exit_code}
-                              </span>
+                              </Badge>
                             )}
                           </div>
-                          <pre className={`p-2.5 rounded-lg border whitespace-pre-wrap break-all select-all font-mono max-h-36 overflow-y-auto ${
-                            effectiveTheme === "dark" ? "bg-slate-950 border-slate-800 text-slate-300" : "bg-slate-100 border-slate-200 text-slate-700"
-                          }`}>
+                          <pre className="p-2.5 rounded-lg border border-border bg-muted/50 text-foreground whitespace-pre-wrap break-all select-all font-mono max-h-36 overflow-y-auto">
                             {selectedAuditEntry.output_preview || "(Tidak ada output atau aksi diblokir sebelum eksekusi)"}
                           </pre>
                         </div>
                       </div>
 
-                      <div className="mt-5 pt-3 border-t border-slate-800 flex justify-end">
-                        <button
-                          onClick={() => setSelectedAuditEntry(null)}
-                          className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                            effectiveTheme === "dark" ? "bg-slate-800 hover:bg-slate-700 text-slate-200" : "bg-slate-200 hover:bg-slate-300 text-slate-800"
-                          }`}
-                        >
+                      <div className="mt-5 pt-3 border-t border-border flex justify-end">
+                        <Button variant="outline" onClick={() => setSelectedAuditEntry(null)}>
                           Tutup
-                        </button>
+                        </Button>
                       </div>
-                    </div>
+                    </Card>
                   </div>
                 )}
               </div>
@@ -9934,25 +9970,24 @@ export default function App() {
 
             {/* Modal Edit / Add MCP Server (RAW JSON & IDE COMPLIANT) */}
             {showAddMcpModal && (
-              <form onSubmit={handleCreateMcp} className={`p-5 rounded-2xl space-y-4 border transition-colors ${effectiveTheme === "dark" ? "bg-slate-900 border-cyan-500/30" : "bg-white border-slate-200 shadow-lg"}`}>
-                <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800 dark:border-slate-800 border-slate-200">
+              <Card className="p-5 rounded-2xl border-cyan-500/30 shadow-lg">
+              <form onSubmit={handleCreateMcp} className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-border">
                   <div className="flex items-center gap-2">
                     <Sliders className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
-                    <h4 className={`text-xs font-bold uppercase tracking-wider ${effectiveTheme === "dark" ? "text-cyan-400" : "text-cyan-700"}`}>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
                       {editingMcpIndex !== null ? "Edit Konfigurasi Server MCP" : "Daftarkan MCP Server Baru"}
                     </h4>
                   </div>
                   {/* Mode Selector Toggle: Raw JSON (IDE) vs Form */}
-                  <div className={`flex items-center p-1 rounded-xl border text-[11px] font-mono transition-colors ${
-                    effectiveTheme === "dark" ? "bg-[#040d10] border-slate-800" : "bg-[#f7f7f2] border-slate-200"
-                  }`}>
+                  <div className="flex items-center p-1 rounded-xl border border-border bg-muted/50 text-[11px] font-mono">
                     <button
                       type="button"
                       onClick={() => setMcpInputMode('raw')}
                       className={`px-3 py-1.5 rounded-lg transition-all font-semibold ${
                         mcpInputMode === 'raw'
-                          ? (effectiveTheme === 'dark' ? 'bg-[#0d191c] text-cyan-300 border border-cyan-500/50 shadow-sm' : 'bg-white text-slate-900 border border-slate-200 shadow-xs font-bold')
-                          : (effectiveTheme === 'dark' ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900 font-medium')
+                          ? 'bg-card text-foreground border border-cyan-500/50 shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       Raw JSON (IDE Format)
@@ -9962,8 +9997,8 @@ export default function App() {
                       onClick={() => setMcpInputMode('form')}
                       className={`px-3 py-1.5 rounded-lg transition-all font-semibold ${
                         mcpInputMode === 'form'
-                          ? (effectiveTheme === 'dark' ? 'bg-[#0d191c] text-cyan-300 border border-cyan-500/50 shadow-sm' : 'bg-white text-slate-900 border border-slate-200 shadow-xs font-bold')
-                          : (effectiveTheme === 'dark' ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900 font-medium')
+                          ? 'bg-card text-foreground border border-cyan-500/50 shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       Formulir Field
@@ -9974,21 +10009,22 @@ export default function App() {
                 {mcpInputMode === 'raw' ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-[11px] text-slate-400 font-mono">
+                      <label className="text-[11px] text-muted-foreground font-mono">
                         Format standar IDE (Antigravity / VS Code / Claude Desktop JSON):
                       </label>
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        size="xs"
                         onClick={() => {
                           setMcpRawJson(`{\n  "mcpServers": {\n    "postman-mcp": {\n      "command": "npx",\n      "args": ["-y", "@postman/mcp-server"],\n      "env": {\n        "POSTMAN_API_KEY": "YOUR_KEY_HERE"\n      }\n    }\n  }\n}`);
                           setMcpJsonError('');
                         }}
-                        className="text-[10px] text-cyan-500 hover:underline font-mono"
+                        className="text-cyan-500 hover:text-cyan-400 font-mono"
                       >
                         Pakai Contoh Template IDE
-                      </button>
+                      </Button>
                     </div>
-                    <textarea
+                    <Textarea
                       rows={10}
                       value={mcpRawJson}
                       onChange={(e) => {
@@ -9996,7 +10032,7 @@ export default function App() {
                         setMcpJsonError('');
                       }}
                       placeholder={`{\n  "server-name": {\n    "command": "npx",\n    "args": ["-y", "@modelcontextprotocol/server-example"],\n    "env": {}\n  }\n}`}
-                      className={`w-full p-3 font-mono text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-cyan-500 transition-colors ${effectiveTheme === "dark" ? "bg-slate-950 border-slate-800 text-cyan-300" : "bg-slate-900 border-slate-700 text-cyan-300 shadow-inner"}`}
+                      className="p-3 font-mono bg-slate-950 border-slate-800 text-cyan-300"
                       spellCheck={false}
                     />
                     {mcpJsonError && (
@@ -10166,24 +10202,24 @@ export default function App() {
                 )}
 
                 <div className="flex items-center justify-end gap-2 pt-2">
-                  <button 
-                    type="button" 
+                  <Button
+                    variant="ghost"
                     onClick={() => {
                       setShowAddMcpModal(false);
                       setEditingMcpIndex(null);
                     }}
-                    className="px-3 py-1.5 text-xs text-slate-400 hover:text-white"
                   >
                     Batal
-                  </button>
-                  <button 
+                  </Button>
+                  <Button
                     type="submit"
-                    className="px-4 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-semibold shadow-md shadow-cyan-600/20"
+                    className="bg-cyan-600 hover:bg-cyan-500 text-white shadow-md shadow-cyan-600/20"
                   >
                     {editingMcpIndex !== null ? "Simpan Perubahan" : "Simpan MCP Server"}
-                  </button>
+                  </Button>
                 </div>
               </form>
+              </Card>
             )}
 
             {/* Split-Pane: Sidebar Server List (Left) + Detailed Vertical Tools Table (Right) */}
@@ -11415,51 +11451,45 @@ export default function App() {
         {activeTab === 'settings' && (
           <div className="max-w-2xl space-y-5">
             {/* ONE-KEY ORGANIZATION PROVISIONING / ID AKTIVASI INSTAN TIM RSUD */}
-            <div className={`p-5 rounded-2xl border transition-all ${
-              effectiveTheme === 'dark' 
-                ? 'bg-gradient-to-br from-slate-900/80 to-cyan-950/20 border-cyan-500/30' 
+            <Card className={`p-5 rounded-2xl space-y-4 ${
+              effectiveTheme === 'dark'
+                ? 'bg-gradient-to-br from-slate-900/80 to-cyan-950/20 border-cyan-500/30'
                 : 'bg-gradient-to-br from-white to-cyan-50/60 border-cyan-300 shadow-sm'
-            } space-y-4`}>
+            }`}>
               <div className="flex items-center justify-between pb-2 border-b border-cyan-500/20">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-cyan-500/10 rounded-xl text-cyan-400 border border-cyan-500/20">
+                  <div className="p-2 bg-cyan-500/10 rounded-xl text-cyan-500 border border-cyan-500/20">
                     <Key className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className={`text-xs font-bold uppercase tracking-wider ${effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'} flex items-center gap-2`}>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
                       One-Key Organization Provisioning (Rapid Team Onboarding)
                     </h3>
-                    <p className={`text-[11px] ${effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
+                    <p className="text-[11px] text-muted-foreground">
                       Cukup masukkan ID Setup Organisasi. Seluruh konfigurasi gateway, endpoint Mnemosyne, dan parameter bot akan dimuat otomatis.
                     </p>
                   </div>
                 </div>
-                <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950 px-2.5 py-1 rounded border border-cyan-800/40 font-semibold uppercase">
+                <Badge variant="info" className="font-mono uppercase">
                   ORGANIZATION SETUP KEY
-                </span>
+                </Badge>
               </div>
 
               <div className="flex gap-2">
-                <input
-                  type="text"
+                <Input
                   placeholder="Masukkan Organization Setup Key..."
                   value={provisionKey}
                   onChange={(e) => setProvisionKey(e.target.value)}
-                  className={`flex-1 px-3 py-2 border rounded-xl text-xs font-mono tracking-wider focus:outline-none focus:border-cyan-500 transition-colors ${
-                    effectiveTheme === 'dark'
-                      ? 'bg-slate-950 border-slate-800 text-cyan-300 placeholder:text-slate-600'
-                      : 'bg-white border-slate-300 text-slate-800 placeholder:text-slate-400'
-                  }`}
+                  className="flex-1 h-9 font-mono tracking-wider"
                 />
-                <button
-                  type="button"
+                <Button
                   onClick={handleApplyProvisionKey}
                   disabled={provisionLoading}
-                  className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-sm transition-all flex items-center gap-2 whitespace-nowrap"
+                  className="h-9 px-4 bg-cyan-600 hover:bg-cyan-500 text-white"
                 >
                   <Sparkles className={`w-3.5 h-3.5 ${provisionLoading ? 'animate-spin' : ''}`} />
                   {provisionLoading ? 'Memverifikasi...' : 'Aktifkan Pengaturan'}
-                </button>
+                </Button>
               </div>
 
               {/* Status Alert Aktivasi Organization ID */}
@@ -11477,113 +11507,108 @@ export default function App() {
                   <span className="font-semibold">{provisionStatus.message}</span>
                 </div>
               )}
-            </div>
+            </Card>
 
             {/* Global Central Telegram Notification Config - DEPRECATED / REMOVED FROM UI (Handled purely by backend evaluator) */}
 
-            <div className={`p-5 rounded-2xl space-y-4 border transition-colors ${effectiveTheme === "dark" ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white">Konfigurasi Gateway Server</h3>
-              
+            <Card className="p-5 rounded-2xl space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Konfigurasi Gateway Server</h3>
+
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400 font-medium">Server Evaluator Hermes (URL)</label>
-                <input 
-                  type="text" 
+                <label className="text-xs text-muted-foreground font-medium">Server Evaluator Hermes (URL)</label>
+                <Input
                   value={config.default_hermes_evaluator_url}
                   onChange={(e) => setConfig({ ...config, default_hermes_evaluator_url: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-lg text-xs font-mono focus:outline-none transition-colors ${effectiveTheme === "dark" ? "bg-slate-950 border border-slate-800 text-cyan-300 focus:border-cyan-500" : "bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-500 shadow-xs"}`}
+                  className="h-9 font-mono"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400 font-medium">Server Mnemosyne Shared Memory (URL)</label>
-                <input 
-                  type="text" 
+                <label className="text-xs text-muted-foreground font-medium">Server Mnemosyne Shared Memory (URL)</label>
+                <Input
                   value={config.default_mnemosyne_url}
                   onChange={(e) => setConfig({ ...config, default_mnemosyne_url: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-lg text-xs font-mono focus:outline-none transition-colors ${effectiveTheme === "dark" ? "bg-slate-950 border border-slate-800 text-cyan-300 focus:border-cyan-500" : "bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-500 shadow-xs"}`}
+                  className="h-9 font-mono"
                 />
-                <span className="text-[10px] text-amber-400/90 block">
+                <span className="text-[10px] text-amber-600 dark:text-amber-400/90 block">
                   * Aturan Tegas: Host/IP server Evaluator dan Mnemosyne WAJIB identik (satu server).
                 </span>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400 font-medium">Profil Pengguna Aktif</label>
-                <input 
-                  type="text" 
+                <label className="text-xs text-muted-foreground font-medium">Profil Pengguna Aktif</label>
+                <Input
                   value={config.active_profile}
                   placeholder="Nama operator / username (otomatis dari OS jika kosong)"
                   onChange={(e) => setConfig({ ...config, active_profile: e.target.value })}
-                  className={`w-full px-3 py-2 rounded-lg text-xs font-mono focus:outline-none transition-colors ${effectiveTheme === "dark" ? "bg-slate-950 border border-slate-800 text-cyan-300 focus:border-cyan-500" : "bg-slate-50 border border-slate-200 text-slate-800 focus:border-cyan-500 shadow-xs"}`}
+                  className="h-9 font-mono"
                 />
-                <span className="text-[10px] text-slate-400 block">
+                <span className="text-[10px] text-muted-foreground block">
                   Digunakan sebagai identitas Author pada Evolution Logs dan notifikasi Telegram.
                 </span>
               </div>
 
               {/* Gateway Server Test Button & Result Banner */}
-              <div className="pt-2 border-t border-slate-800/80 flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-slate-400">
+              <div className="pt-2 border-t border-border flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted-foreground">
                     Periksa jangkauan jaringan server Evaluator (:9125) dan Memori Mnemosyne (:8080).
                   </span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="outline"
                     onClick={handleTestGatewayServer}
                     disabled={testingGateway}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-300 border border-cyan-700/50 rounded-lg text-xs font-semibold shadow-sm transition-all whitespace-nowrap"
                   >
                     {testingGateway ? (
                       <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-cyan-500" />
                         <span>Menguji Gateway...</span>
                       </>
                     ) : (
                       <>
-                        <Activity className="w-3.5 h-3.5 text-cyan-400" />
+                        <Activity className="w-3.5 h-3.5 text-cyan-500" />
                         <span>Test Koneksi Server Gateway</span>
                       </>
                     )}
-                  </button>
+                  </Button>
                 </div>
-
-                {/* Gateway test result and settings notice route exclusively to global unified toast */}
               </div>
 
-              <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
-                <span className="text-[11px] text-slate-400">
+              <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
+                <span className="text-[11px] text-muted-foreground">
                   Perubahan akan diterapkan secara instan ke IPC bridge dan listener berkas.
                 </span>
-                <button
+                <Button
+                  variant="default"
                   onClick={handleSaveSettings}
                   disabled={isSavingSettings}
-                  className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
-                    effectiveTheme === 'dark'
-                      ? 'bg-[#d8ff00] text-[#040d10] hover:bg-[#c2e600] shadow-md shadow-[#d8ff00]/20'
-                      : 'bg-[#040d10] text-[#fbfbf8] hover:bg-[#1e2c2f] border border-[#040d10] shadow-sm'
-                  }`}
+                  className="h-9 px-5"
                 >
                   <Check className={`w-4 h-4 ${isSavingSettings ? 'animate-spin' : ''}`} />
                   <span>{isSavingSettings ? 'Menyimpan Konfigurasi...' : 'Simpan Seluruh Konfigurasi'}</span>
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
 
             {/* PUSAT PENCADANGAN & PEMULIHAN BENCANA (DISASTER RECOVERY CENTER) */}
-            <div className={`p-5 rounded-2xl space-y-4 border transition-colors ${effectiveTheme === "dark" ? "bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-950 border-slate-800 shadow-xl" : "bg-white border-slate-200 shadow-sm"}`}>
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+            <Card className="p-5 rounded-2xl space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-border">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-emerald-500/10 rounded-xl text-emerald-400 border border-emerald-500/20">
+                  <div className="p-2 bg-emerald-500/10 rounded-xl text-emerald-500 border border-emerald-500/20">
                     <Archive className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className={`text-xs font-bold uppercase tracking-wider ${effectiveTheme === "dark" ? "text-white" : "text-slate-900"}`}>Pusat Cadangan & Pemulihan (Disaster Recovery Center)</h3>
-                    <p className="text-[11px] text-slate-400">Pencadangan konfigurasi lokal laptop dan pemulihan memori server Mnemosyne jika terjadi kegagalan sistem.</p>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      Pusat Cadangan & Pemulihan (Disaster Recovery Center)
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground">
+                      Pencadangan konfigurasi lokal laptop dan pemulihan memori server Mnemosyne jika terjadi kegagalan sistem.
+                    </p>
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-mono font-semibold">
+                <Badge variant="success" className="font-mono">
                   OFFLINE & CLOUD BACKUP
-                </span>
+                </Badge>
               </div>
 
               {/* Status Alert Notifikasi Backup dengan Lokasi Folder Jelas & Tombol Akses File */}
@@ -11747,7 +11772,7 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            </div>
+            </Card>
           </div>
         )}
       </main>
@@ -11755,35 +11780,29 @@ export default function App() {
       {/* POPUP MODAL NOTIFIKASI UPDATE APLIKASI */}
       {showUpdateModal && updateInfo?.has_update && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className={`w-full max-w-lg rounded-2xl border p-6 space-y-5 shadow-2xl transition-all ${
-            effectiveTheme === 'dark' ? 'bg-slate-900 border-amber-500/40' : 'bg-white border-amber-300'
-          }`}>
+          <Card className="w-full max-w-lg rounded-2xl border-amber-500/40 p-6 space-y-5 shadow-2xl">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
-                <div className="p-3 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-xl">
+                <div className="p-3 bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded-xl">
                   <RefreshCw className="w-6 h-6 animate-pulse" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500 text-slate-950">
+                    <Badge variant="warning" className="font-mono font-bold">
                       UPDATE TERSEDIA
-                    </span>
-                    <span className="text-xs font-mono text-slate-400">
-                      {APP_VERSION} → <strong className="text-amber-400">{updateInfo.latest_version}</strong>
+                    </Badge>
+                    <span className="text-xs font-mono text-muted-foreground">
+                      {APP_VERSION} → <strong className="text-amber-500">{updateInfo.latest_version}</strong>
                     </span>
                   </div>
-                  <h3 className={`text-base font-bold mt-1 ${effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'}`}>
+                  <h3 className="text-base font-bold mt-1 text-foreground">
                     {updateInfo.release_name || `Hermes Hub Gateway ${updateInfo.latest_version}`}
                   </h3>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowUpdateModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
-              >
-                ✕
-              </button>
+              <Button variant="ghost" size="icon-xs" onClick={() => setShowUpdateModal(false)} title="Tutup">
+                <X className="w-4 h-4" />
+              </Button>
             </div>
 
             <div className={`p-4 rounded-xl border max-h-48 overflow-y-auto space-y-2 text-xs font-mono leading-relaxed ${
@@ -11814,19 +11833,17 @@ export default function App() {
               </button>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
                   onClick={() => setShowUpdateModal(false)}
                   disabled={isUpdating}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-all"
                 >
                   Nanti Saja
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
                   onClick={handleExecuteUpdate}
                   disabled={isUpdating}
-                  className="flex items-center gap-2 px-5 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition-all"
+                  className="px-5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shadow-lg shadow-amber-500/20"
                 >
                   {isUpdating ? (
                     <>
@@ -11839,10 +11856,10 @@ export default function App() {
                       <span>Update Sekarang</span>
                     </>
                   )}
-                </button>
+                </Button>
               </div>
             </div>
-          </div>
+          </Card>
         </div>
       )}
     </div>
