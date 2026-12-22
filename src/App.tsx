@@ -177,6 +177,18 @@ export default function App() {
   lastReadTimestampRef.current = lastReadTimestamp;
   const [wsDetailTab, setWsDetailTab] = useState<'readiness' | 'skills'>('readiness');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  type InfraServiceStatus = 'checking' | 'online' | 'offline';
+  const [infraHealth, setInfraHealth] = useState<{
+    evaluator: InfraServiceStatus;
+    mnemosyne: InfraServiceStatus;
+    ipc: InfraServiceStatus;
+    lastCheckedAt: string | null;
+  }>({
+    evaluator: 'checking',
+    mnemosyne: 'checking',
+    ipc: 'online',
+    lastCheckedAt: null,
+  });
 
   // Provisioning Token / Organization Setup Key State
   const [provisionKey, setProvisionKey] = useState('');
@@ -306,6 +318,90 @@ export default function App() {
     remote_ssh_mcp_enabled: true,
     db_mcp_enabled: true
   });
+
+  // Real-time health monitoring for Agent Infrastructure sidebar widget
+  useEffect(() => {
+    let cancelled = false;
+    let inFlight = false;
+    const evaluatorUrl = (config.default_hermes_evaluator_url || 'http://172.168.1.202:9125').trim();
+    const mnemosyneUrl = (config.default_mnemosyne_url || 'http://172.168.1.202:8080').trim();
+
+    const formatTime = () => new Date().toLocaleTimeString('id-ID', { hour12: false });
+
+    const checkInfraHealth = async () => {
+      if (cancelled || inFlight) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setInfraHealth({
+          evaluator: 'offline',
+          mnemosyne: 'offline',
+          ipc: 'online',
+          lastCheckedAt: formatTime(),
+        });
+        return;
+      }
+
+      inFlight = true;
+      try {
+        const res: any = await invoke('test_gateway_connection', {
+          evaluatorUrl,
+          mnemosyneUrl,
+        });
+        if (cancelled) return;
+        const evaluatorOnline =
+          typeof res?.evaluator_status === 'string' && res.evaluator_status.startsWith('ONLINE');
+        const mnemosyneOnline =
+          typeof res?.mnemosyne_status === 'string' && res.mnemosyne_status.startsWith('ONLINE');
+        setInfraHealth({
+          evaluator: evaluatorOnline ? 'online' : 'offline',
+          mnemosyne: mnemosyneOnline ? 'online' : 'offline',
+          ipc: 'online',
+          lastCheckedAt: formatTime(),
+        });
+      } catch (_) {
+        if (cancelled) return;
+        setInfraHealth({
+          evaluator: 'offline',
+          mnemosyne: 'offline',
+          ipc: 'online',
+          lastCheckedAt: formatTime(),
+        });
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const handleOffline = () => {
+      if (cancelled) return;
+      setInfraHealth({
+        evaluator: 'offline',
+        mnemosyne: 'offline',
+        ipc: 'online',
+        lastCheckedAt: formatTime(),
+      });
+    };
+
+    const handleOnline = () => {
+      if (cancelled) return;
+      setInfraHealth((prev) => ({
+        ...prev,
+        evaluator: 'checking',
+        mnemosyne: 'checking',
+      }));
+      void checkInfraHealth();
+    };
+
+    void checkInfraHealth();
+    const timer = window.setInterval(checkInfraHealth, 8000);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [config.default_hermes_evaluator_url, config.default_mnemosyne_url]);
 
   // Hirarki Skills: Parent SKILL.md dengan Child References
   // Drilldown Skills State: Workspace -> Skills -> References
@@ -903,11 +999,33 @@ export default function App() {
 
   const releaseLogs: ReleaseLog[] = [
     {
+      version: 'v0.9.2',
+      date: '22 Desember 2026',
+      name: 'Hermes Hub Gateway v0.9.2 (Realtime Agent Infrastructure Health Monitoring)',
+      type: 'PATCH',
+      status: 'LATEST',
+      highlights: 'Mengubah widget Agent Infrastructure di sidebar dari status statis menjadi pemantauan kesehatan koneksi secara realtime dengan deteksi offline instan.',
+      features: [
+        'Polling Otomatis 8 Detik: Menghubungkan widget sidebar ke command backend test_gateway_connection dengan proteksi in-flight agar request tidak bertumpuk.',
+        'Deteksi Offline Instan: Menambahkan listener browser event offline dan online sehingga status Evaluator & Mnemosyne langsung berubah merah (OFFLINE) saat jaringan terputus dan langsung dicek ulang saat kembali terhubung.',
+        'Indikator Dinamis: Memperbarui warna titik header (hijau/kuning/merah), badge status (LIVE/ONLINE/OFFLINE/CHECKING), tooltip waktu pengecekan terakhir, serta indikator saat sidebar diciutkan.'
+      ],
+      fixes: [
+        'Memperbaiki fallback URL default Mnemosyne pada sidebar dari :8000 menjadi :8080.',
+        'Memulihkan blok JSX modal SSH (opsi elevated, banner hasil uji koneksi, dan tombol Uji Koneksi SSH) yang sempat terhapus.'
+      ],
+      architecture: [
+        'Realtime Sidebar Health Telemetry via Existing Tauri Command',
+        'Instant Browser Offline/Online Event Synchronization'
+      ],
+      downloads: []
+    },
+    {
       version: 'v0.9.1',
       date: '22 Desember 2026',
       name: 'Hermes Hub Gateway v0.9.1 (Full UI Kit Migration, Changelog Sync Gate & Long-Term Evolution Logs)',
       type: 'PATCH',
-      status: 'LATEST',
+      status: 'STABLE',
       highlights: 'Menyelesaikan migrasi UI Kit pada seluruh halaman utama dan 7 modal/form, menambahkan gate sinkronisasi changelog otomatis, serta memperluas retensi Evolution Logs ke penyimpanan jangka panjang JSONL.',
       features: [
         'Migrasi UI Kit Menyeluruh: Memigrasikan System Dashboard, Profile & Gateway Hub (Settings), tabel Audit Trail (<Table>, <Badge>), serta seluruh 7 modal/form (SSH, MikroTik, Database Vault, Audit Detail, Update, Server MCP Lokal, dan Workspace) menggunakan primitif UI Kit.',
@@ -6898,65 +7016,113 @@ export default function App() {
         </div>
 
         <div className="space-y-2">
-          {!isSidebarCollapsed ? (
-            <div className={`p-3 rounded-xl border space-y-2.5 transition-all ${
-              effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-800/80 shadow-md' : 'bg-white/90 border-slate-200/90 shadow-xs'
-            }`}>
-              <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/60 dark:border-slate-800/60">
-                <span className={`text-[10px] font-mono font-bold uppercase tracking-wider ${effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Agent Infrastructure
-                </span>
-                <span className={`w-2 h-2 rounded-full ${effectiveTheme === 'dark' ? 'bg-emerald-400' : 'bg-emerald-600'} animate-pulse`} />
-              </div>
+          {(() => {
+            const allOnline = infraHealth.evaluator === 'online' && infraHealth.mnemosyne === 'online';
+            const allOffline = infraHealth.evaluator === 'offline' && infraHealth.mnemosyne === 'offline';
+            const anyOffline = infraHealth.evaluator === 'offline' || infraHealth.mnemosyne === 'offline';
+            const checkedTooltip = infraHealth.lastCheckedAt
+              ? `Terakhir dicek: ${infraHealth.lastCheckedAt}`
+              : 'Memeriksa koneksi...';
+            const headerDotClass = allOnline
+              ? `${effectiveTheme === 'dark' ? 'bg-emerald-400' : 'bg-emerald-600'} animate-pulse`
+              : allOffline
+                ? (effectiveTheme === 'dark' ? 'bg-rose-500' : 'bg-rose-600')
+                : anyOffline
+                  ? (effectiveTheme === 'dark' ? 'bg-amber-400' : 'bg-amber-500')
+                  : `${effectiveTheme === 'dark' ? 'bg-slate-400' : 'bg-slate-500'} animate-pulse`;
+            const headerDotTitle = allOnline
+              ? `Semua layanan online (${checkedTooltip})`
+              : allOffline
+                ? `Layanan offline (${checkedTooltip})`
+                : anyOffline
+                  ? `Sebagian layanan bermasalah (${checkedTooltip})`
+                  : `Memeriksa status layanan...`;
 
-              {/* Row 1: Hermes Evaluator */}
-              <div className="space-y-0.5">
-                <div className="flex items-center justify-between text-[10px] font-medium">
-                  <span className={effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'}>Evaluator</span>
-                  <span className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                    effectiveTheme === 'dark' ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/60' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  }`}>LIVE</span>
-                </div>
-                <div className={`font-mono text-[10px] truncate ${effectiveTheme === 'dark' ? 'text-slate-300' : 'text-slate-800'}`}>
-                  {config.default_hermes_evaluator_url || 'http://172.168.1.202:9125'}
-                </div>
-              </div>
+            const evalBadgeClass =
+              infraHealth.evaluator === 'online'
+                ? (effectiveTheme === 'dark' ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/60' : 'bg-emerald-50 text-emerald-700 border border-emerald-200')
+                : infraHealth.evaluator === 'offline'
+                  ? (effectiveTheme === 'dark' ? 'bg-rose-950/80 text-rose-400 border border-rose-800/60' : 'bg-rose-50 text-rose-700 border border-rose-200')
+                  : (effectiveTheme === 'dark' ? 'bg-amber-950/80 text-amber-400 border border-amber-800/60' : 'bg-amber-50 text-amber-700 border border-amber-200');
+            const evalBadgeText =
+              infraHealth.evaluator === 'online' ? 'LIVE' : infraHealth.evaluator === 'offline' ? 'OFFLINE' : 'CHECKING';
 
-              {/* Row 2: Mnemosyne Memory */}
-              <div className="space-y-0.5">
-                <div className="flex items-center justify-between text-[10px] font-medium">
-                  <span className={effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'}>Mnemosyne Memory</span>
-                  <span className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                    effectiveTheme === 'dark' ? 'bg-cyan-950/80 text-cyan-400 border border-cyan-800/60' : 'bg-cyan-50 text-cyan-700 border border-cyan-200'
-                  }`}>ONLINE</span>
-                </div>
-                <div className={`font-mono text-[10px] truncate ${effectiveTheme === 'dark' ? 'text-slate-300' : 'text-slate-800'}`}>
-                  {config.default_mnemosyne_url || 'http://172.168.1.202:8000'}
-                </div>
-              </div>
+            const mnemoBadgeClass =
+              infraHealth.mnemosyne === 'online'
+                ? (effectiveTheme === 'dark' ? 'bg-cyan-950/80 text-cyan-400 border border-cyan-800/60' : 'bg-cyan-50 text-cyan-700 border border-cyan-200')
+                : infraHealth.mnemosyne === 'offline'
+                  ? (effectiveTheme === 'dark' ? 'bg-rose-950/80 text-rose-400 border border-rose-800/60' : 'bg-rose-50 text-rose-700 border border-rose-200')
+                  : (effectiveTheme === 'dark' ? 'bg-amber-950/80 text-amber-400 border border-amber-800/60' : 'bg-amber-50 text-amber-700 border border-amber-200');
+            const mnemoBadgeText =
+              infraHealth.mnemosyne === 'online' ? 'ONLINE' : infraHealth.mnemosyne === 'offline' ? 'OFFLINE' : 'CHECKING';
 
-              {/* Row 3: Named Pipe IPC Bridge */}
-              <div className="space-y-0.5">
-                <div className="flex items-center justify-between text-[10px] font-medium">
-                  <span className={effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'}>IPC Pipe Bridge</span>
-                  <span className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                    effectiveTheme === 'dark' ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/60' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  }`}>CONNECTED</span>
+            const ipcOnline = infraHealth.ipc === 'online';
+            const ipcBadgeClass = ipcOnline
+              ? (effectiveTheme === 'dark' ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/60' : 'bg-emerald-50 text-emerald-700 border border-emerald-200')
+              : (effectiveTheme === 'dark' ? 'bg-rose-950/80 text-rose-400 border border-rose-800/60' : 'bg-rose-50 text-rose-700 border border-rose-200');
+            const ipcBadgeText = ipcOnline ? 'CONNECTED' : 'DISCONNECTED';
+
+            const dotClassFor = (status: InfraServiceStatus, onlineDark: string, onlineLight: string) =>
+              status === 'online'
+                ? (effectiveTheme === 'dark' ? onlineDark : onlineLight)
+                : status === 'offline'
+                  ? (effectiveTheme === 'dark' ? 'bg-rose-500' : 'bg-rose-600')
+                  : `${effectiveTheme === 'dark' ? 'bg-amber-400' : 'bg-amber-500'} animate-pulse`;
+
+            return !isSidebarCollapsed ? (
+              <div className={`p-3 rounded-xl border space-y-2.5 transition-all ${
+                effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-800/80 shadow-md' : 'bg-white/90 border-slate-200/90 shadow-xs'
+              }`} title={checkedTooltip}>
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/60 dark:border-slate-800/60">
+                  <span className={`text-[10px] font-mono font-bold uppercase tracking-wider ${effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Agent Infrastructure
+                  </span>
+                  <span className={`w-2 h-2 rounded-full ${headerDotClass}`} title={headerDotTitle} />
                 </div>
-                <div className={`font-mono text-[10px] truncate ${effectiveTheme === 'dark' ? 'text-slate-300' : 'text-slate-800'}`}>
-                  \\\\.\\pipe\\hhg-bridge
+
+                {/* Row 1: Hermes Evaluator */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-medium">
+                    <span className={effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'}>Evaluator</span>
+                    <span className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded ${evalBadgeClass}`}>{evalBadgeText}</span>
+                  </div>
+                  <div className={`font-mono text-[10px] truncate ${effectiveTheme === 'dark' ? 'text-slate-300' : 'text-slate-800'}`}>
+                    {config.default_hermes_evaluator_url || 'http://172.168.1.202:9125'}
+                  </div>
+                </div>
+
+                {/* Row 2: Mnemosyne Memory */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-medium">
+                    <span className={effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'}>Mnemosyne Memory</span>
+                    <span className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded ${mnemoBadgeClass}`}>{mnemoBadgeText}</span>
+                  </div>
+                  <div className={`font-mono text-[10px] truncate ${effectiveTheme === 'dark' ? 'text-slate-300' : 'text-slate-800'}`}>
+                    {config.default_mnemosyne_url || 'http://172.168.1.202:8080'}
+                  </div>
+                </div>
+
+                {/* Row 3: Named Pipe IPC Bridge */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-medium">
+                    <span className={effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-600'}>IPC Pipe Bridge</span>
+                    <span className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded ${ipcBadgeClass}`}>{ipcBadgeText}</span>
+                  </div>
+                  <div className={`font-mono text-[10px] truncate ${effectiveTheme === 'dark' ? 'text-slate-300' : 'text-slate-800'}`}>
+                    \\\\.\\pipe\\hhg-bridge
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border ${
-              effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-800/80' : 'bg-white/90 border-slate-200/90 shadow-xs'
-            }`} title={`Evaluator: ${config.default_hermes_evaluator_url} | Mnemosyne: ${config.default_mnemosyne_url} | Pipe: \\\\.\\pipe\\hhg-bridge`}>
-              <span className={`w-2 h-2 rounded-full ${effectiveTheme === 'dark' ? 'bg-emerald-400' : 'bg-emerald-600'} animate-pulse`} title="Evaluator LIVE" />
-              <span className={`w-2 h-2 rounded-full ${effectiveTheme === 'dark' ? 'bg-cyan-400' : 'bg-cyan-600'}`} title="Mnemosyne Memory ONLINE" />
-              <span className={`w-2 h-2 rounded-full ${effectiveTheme === 'dark' ? 'bg-emerald-400' : 'bg-emerald-600'}`} title="IPC Pipe Connected" />
-            </div>
-          )}
+            ) : (
+              <div className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border ${
+                effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-800/80' : 'bg-white/90 border-slate-200/90 shadow-xs'
+              }`} title={`Evaluator: ${evalBadgeText} | Mnemosyne: ${mnemoBadgeText} | Pipe: ${ipcBadgeText} (${checkedTooltip})`}>
+                <span className={`w-2 h-2 rounded-full ${dotClassFor(infraHealth.evaluator, 'bg-emerald-400 animate-pulse', 'bg-emerald-600 animate-pulse')}`} title={`Evaluator ${evalBadgeText}`} />
+                <span className={`w-2 h-2 rounded-full ${dotClassFor(infraHealth.mnemosyne, 'bg-cyan-400', 'bg-cyan-600')}`} title={`Mnemosyne Memory ${mnemoBadgeText}`} />
+                <span className={`w-2 h-2 rounded-full ${dotClassFor(infraHealth.ipc, 'bg-emerald-400', 'bg-emerald-600')}`} title={`IPC Pipe ${ipcBadgeText}`} />
+              </div>
+            );
+          })()}
 
           {/* Footer Nav Link: Changelogs & Update */}
           <div className={`pt-1 flex items-center ${isSidebarCollapsed ? 'justify-center' : 'justify-between px-1'} text-[11px]`}>
