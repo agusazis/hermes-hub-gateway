@@ -2,6 +2,11 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import packageJson from '../package.json';
+import { type ColumnDef } from '@tanstack/react-table';
+import { ResourceCollection } from '@/components/ui/resource-collection';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
 import { 
   Shield, Server, FolderKanban, Terminal, RefreshCw, CheckCircle2, 
   Plus, Settings, Database, Cpu, Check, AlertCircle, ArrowUpRight, Info,
@@ -5588,6 +5593,181 @@ export default function App() {
     });
   }, [sshHosts, sshSearchQuery, sshCategoryFilter, sshTierFilter, sshStatusFilter, sshAccessFilter]);
 
+  const sshHostColumns = useMemo<ColumnDef<SshHostConfig>[]>(() => [
+    {
+      id: 'alias',
+      header: 'Alias & Deskripsi',
+      meta: { cellClassName: 'min-w-[180px]' },
+      cell: ({ row }) => {
+        const h = row.original;
+        return (
+          <div>
+            <div className="font-mono font-bold text-xs text-foreground">
+              {h.alias}
+            </div>
+            {h.description && (
+              <div className="text-[10px] line-clamp-1 text-muted-foreground">
+                {h.description}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'category',
+      header: 'Kategori',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const h = row.original;
+        return h.category ? (
+          <Badge variant="indigo">
+            <Tag className="w-2.5 h-2.5" />
+            {h.category}
+          </Badge>
+        ) : (
+          <span className="text-[10px] text-muted-foreground">—</span>
+        );
+      },
+    },
+    {
+      id: 'endpoint',
+      header: 'Endpoint',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const h = row.original;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-mono border border-border bg-muted/40 text-foreground">
+            {h.user}@{h.host}:{h.port}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'tier',
+      header: 'Tier',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const h = row.original;
+        return (
+          <Badge
+            variant={h.tier === 'production' ? 'destructive' : 'info'}
+            className="text-[9px] font-bold uppercase tracking-wider"
+          >
+            {h.tier}
+          </Badge>
+        );
+      },
+    },
+    {
+      id: 'status',
+      header: 'Status & Ping',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const h = row.original;
+        const ping = hostPingStatus[h.id];
+        return (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleToggleSshEnabled(h.id, h.enabled !== false)}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1 ${
+                h.enabled !== false
+                  ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
+                  : 'bg-muted text-muted-foreground border-border hover:text-foreground'
+              }`}
+              title="Klik untuk mengaktifkan / menonaktifkan host ini"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${h.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              {h.enabled !== false ? 'AKTIF' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePingHostCard(h)}
+              disabled={ping?.testing || h.enabled === false}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono border transition-all flex items-center gap-1 disabled:opacity-40 ${
+                ping?.testing
+                  ? (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
+                  : ping?.success === true
+                  ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
+                  : ping?.success === false
+                  ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
+                  : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground'
+              }`}
+              title={ping?.message || "Klik untuk ping dan tes uji koneksi SSH ke VM ini"}
+            >
+              {ping?.testing ? (
+                <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+              ) : (
+                <Zap className="w-2.5 h-2.5 text-amber-500" />
+              )}
+              {ping?.testing
+                ? '...'
+                : ping?.success === true
+                ? `${ping?.latency_ms}ms`
+                : ping?.success === false
+                ? 'GAGAL'
+                : 'PING'}
+            </button>
+          </div>
+        );
+      },
+    },
+    {
+      id: 'access',
+      header: 'Akses',
+      meta: { cellClassName: 'whitespace-nowrap' },
+      cell: ({ row }) => {
+        const h = row.original;
+        return (
+          <button
+            type="button"
+            onClick={() => handleToggleSshElevation(h.id, h.allow_elevated)}
+            disabled={h.enabled === false}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all disabled:opacity-40 ${
+              h.allow_elevated
+                ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60 hover:bg-[#4a3614]' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89] hover:bg-[#fef0c7]')
+                : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground'
+            }`}
+            title="Klik untuk mengubah izin Read-Only vs Full"
+          >
+            {h.allow_elevated ? '⚡ FULL' : '🔒 RO'}
+          </button>
+        );
+      },
+    },
+    {
+      id: 'actions',
+      header: 'Aksi',
+      meta: { className: 'text-right', cellClassName: 'whitespace-nowrap text-right' },
+      cell: ({ row }) => {
+        const h = row.original;
+        return (
+          <div className="inline-flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleOpenEditSsh(h)}
+              className="hover:text-cyan-500"
+              title="Edit / Perbarui Host SSH"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleRemoveSshHost(h.id, h.alias)}
+              className="hover:text-rose-500"
+              title="Hapus Host SSH"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        );
+      },
+    },
+  ], [hostPingStatus, effectiveTheme]);
+
   const hasActiveSshFilters =
     sshSearchQuery.trim() !== '' ||
     sshCategoryFilter !== 'all' ||
@@ -7857,482 +8037,245 @@ export default function App() {
                     </span>
                   </div>
 
-                  {sshHosts.length === 0 ? (
-                    <div className="p-8 text-center border border-dashed border-indigo-500/30 rounded-xl space-y-3">
-                      <Terminal className="w-8 h-8 text-indigo-400 mx-auto opacity-60" />
-                      <p className="text-xs text-slate-400">Belum ada remote server Linux yang didaftarkan.</p>
-                      <button
-                        onClick={handleOpenNewSsh}
-                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-sm"
-                      >
-                        + Tambah Remote SSH Host Sekarang
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {/* Filter & Kategori Toolbar */}
-                      <div className={`p-3 rounded-xl border space-y-2.5 ${effectiveTheme === 'dark' ? 'bg-[#071215]/70 border-slate-800/80' : 'bg-slate-50/90 border-slate-200'}`}>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="relative flex-1 min-w-[200px]">
-                            <Search className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${effectiveTheme === 'dark' ? 'text-slate-500' : 'text-slate-400'}`} />
-                            <input
-                              type="text"
-                              value={sshSearchQuery}
-                              onChange={(e) => setSshSearchQuery(e.target.value)}
-                              placeholder="Cari alias, IP, user, kategori, atau deskripsi..."
-                              className={`w-full pl-8 pr-7 py-1.5 rounded-lg text-xs border transition-colors ${
-                                effectiveTheme === 'dark'
-                                  ? 'bg-[#0d191c] border-slate-700/80 text-slate-200 placeholder-slate-500 focus:border-indigo-500/60'
-                                  : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-indigo-400'
-                              }`}
-                            />
-                            {sshSearchQuery && (
-                              <button
-                                type="button"
-                                onClick={() => setSshSearchQuery('')}
-                                className={`absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded ${effectiveTheme === 'dark' ? 'text-slate-500 hover:text-slate-200' : 'text-slate-400 hover:text-slate-700'}`}
-                                title="Hapus pencarian"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-
-                          <select
-                            value={sshTierFilter}
-                            onChange={(e) => setSshTierFilter(e.target.value)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs border font-medium ${
-                              effectiveTheme === 'dark'
-                                ? 'bg-[#0d191c] border-slate-700/80 text-slate-200'
-                                : 'bg-white border-slate-300 text-slate-800'
-                            }`}
-                            title="Filter Environment"
-                          >
-                            <option value="all">Env: Semua</option>
-                            <option value="production">Production</option>
-                            <option value="development">Development</option>
-                          </select>
-
-                          <select
-                            value={sshStatusFilter}
-                            onChange={(e) => setSshStatusFilter(e.target.value)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs border font-medium ${
-                              effectiveTheme === 'dark'
-                                ? 'bg-[#0d191c] border-slate-700/80 text-slate-200'
-                                : 'bg-white border-slate-300 text-slate-800'
-                            }`}
-                            title="Filter Status"
-                          >
-                            <option value="all">Status: Semua</option>
-                            <option value="active">Aktif</option>
-                            <option value="inactive">Non-Aktif</option>
-                          </select>
-
-                          <select
-                            value={sshAccessFilter}
-                            onChange={(e) => setSshAccessFilter(e.target.value)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs border font-medium ${
-                              effectiveTheme === 'dark'
-                                ? 'bg-[#0d191c] border-slate-700/80 text-slate-200'
-                                : 'bg-white border-slate-300 text-slate-800'
-                            }`}
-                            title="Filter Mode Akses"
-                          >
-                            <option value="all">Akses: Semua</option>
-                            <option value="readonly">Read-Only</option>
-                            <option value="elevated">Full / Sudo</option>
-                          </select>
-
-                          <div className={`inline-flex items-center rounded-lg border p-0.5 ${effectiveTheme === 'dark' ? 'bg-[#0d191c] border-slate-700/80' : 'bg-white border-slate-300'}`}>
-                            <button
-                              type="button"
-                              onClick={() => setSshViewMode('card')}
-                              className={`p-1 rounded transition-colors ${
-                                sshViewMode === 'card'
-                                  ? (effectiveTheme === 'dark' ? 'bg-indigo-600/30 text-indigo-300' : 'bg-indigo-100 text-indigo-700')
-                                  : (effectiveTheme === 'dark' ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-700')
-                              }`}
-                              title="Tampilan Kartu (Grid)"
-                            >
-                              <LayoutGrid className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSshViewMode('list')}
-                              className={`p-1 rounded transition-colors ${
-                                sshViewMode === 'list'
-                                  ? (effectiveTheme === 'dark' ? 'bg-indigo-600/30 text-indigo-300' : 'bg-indigo-100 text-indigo-700')
-                                  : (effectiveTheme === 'dark' ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-700')
-                              }`}
-                              title="Tampilan Daftar Ringkas (Tabel)"
-                            >
-                              <List className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setSshCategoryFilter('all')}
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
-                                sshCategoryFilter === 'all'
-                                  ? (effectiveTheme === 'dark' ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/50' : 'bg-indigo-600 text-white border-indigo-600')
-                                  : (effectiveTheme === 'dark' ? 'bg-[#0d191c] text-slate-400 border-slate-700/80 hover:text-slate-200' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100')
-                              }`}
-                            >
-                              Semua ({sshHosts.length})
-                            </button>
-                            {sshCategoryStats.categories.map((cat) => (
-                              <button
-                                key={cat.name}
-                                type="button"
-                                onClick={() => setSshCategoryFilter(cat.name)}
-                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all flex items-center gap-1 ${
-                                  sshCategoryFilter === cat.name
-                                    ? (effectiveTheme === 'dark' ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/50' : 'bg-indigo-600 text-white border-indigo-600')
-                                    : (effectiveTheme === 'dark' ? 'bg-[#0d191c] text-slate-400 border-slate-700/80 hover:text-slate-200' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100')
-                                }`}
-                              >
-                                <Tag className="w-2.5 h-2.5" />
-                                {cat.name} ({cat.count})
-                              </button>
-                            ))}
-                            {sshCategoryStats.uncategorized > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setSshCategoryFilter('__uncategorized__')}
-                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
-                                  sshCategoryFilter === '__uncategorized__'
-                                    ? (effectiveTheme === 'dark' ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/50' : 'bg-indigo-600 text-white border-indigo-600')
-                                    : (effectiveTheme === 'dark' ? 'bg-[#0d191c] text-slate-400 border-slate-700/80 hover:text-slate-200' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100')
-                                }`}
-                              >
-                                Tanpa Kategori ({sshCategoryStats.uncategorized})
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2 text-[10px] font-mono">
-                            <span className={effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'}>
-                              Menampilkan {filteredSshHosts.length} dari {sshHosts.length} host
-                            </span>
-                            {hasActiveSshFilters && (
-                              <button
-                                type="button"
-                                onClick={handleResetSshFilters}
-                                className={`px-2 py-0.5 rounded border font-semibold transition-colors ${
-                                  effectiveTheme === 'dark'
-                                    ? 'text-amber-300 border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20'
-                                    : 'text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100'
-                                }`}
-                              >
-                                Reset Filter
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                  <ResourceCollection<SshHostConfig>
+                    data={filteredSshHosts}
+                    totalCount={sshHosts.length}
+                    columns={sshHostColumns}
+                    viewMode={sshViewMode}
+                    onViewModeChange={setSshViewMode}
+                    searchQuery={sshSearchQuery}
+                    onSearchQueryChange={setSshSearchQuery}
+                    searchPlaceholder="Cari alias, IP, user, kategori, atau deskripsi..."
+                    itemLabel="host"
+                    hasActiveFilters={hasActiveSshFilters}
+                    onResetFilters={handleResetSshFilters}
+                    disabledOverlay={config.remote_ssh_mcp_enabled === false}
+                    initialPageSize={25}
+                    pageSizeOptions={[10, 25, 50, 100]}
+                    getRowClassName={(h) => (h.enabled === false ? 'opacity-60' : '')}
+                    emptyState={
+                      <div className="p-8 text-center border border-dashed border-indigo-500/30 rounded-xl space-y-3">
+                        <Terminal className="w-8 h-8 text-indigo-400 mx-auto opacity-60" />
+                        <p className="text-xs text-muted-foreground">Belum ada remote server Linux yang didaftarkan.</p>
+                        <Button variant="indigo" onClick={handleOpenNewSsh}>
+                          + Tambah Remote SSH Host Sekarang
+                        </Button>
                       </div>
+                    }
+                    filterControls={
+                      <>
+                        <select
+                          value={sshTierFilter}
+                          onChange={(e) => setSshTierFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Environment"
+                        >
+                          <option value="all">Env: Semua</option>
+                          <option value="production">Production</option>
+                          <option value="development">Development</option>
+                        </select>
 
-                      {filteredSshHosts.length === 0 ? (
-                        <div className={`p-8 text-center border border-dashed rounded-xl space-y-2.5 ${effectiveTheme === 'dark' ? 'border-slate-700 text-slate-400' : 'border-slate-300 text-slate-500'}`}>
-                          <Search className="w-7 h-7 mx-auto opacity-50" />
-                          <p className="text-xs font-medium">Tidak ada host SSH yang cocok dengan filter aktif.</p>
+                        <select
+                          value={sshStatusFilter}
+                          onChange={(e) => setSshStatusFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Status"
+                        >
+                          <option value="all">Status: Semua</option>
+                          <option value="active">Aktif</option>
+                          <option value="inactive">Non-Aktif</option>
+                        </select>
+
+                        <select
+                          value={sshAccessFilter}
+                          onChange={(e) => setSshAccessFilter(e.target.value)}
+                          className="h-8 px-2.5 rounded-lg text-xs border border-input bg-card text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                          title="Filter Mode Akses"
+                        >
+                          <option value="all">Akses: Semua</option>
+                          <option value="readonly">Read-Only</option>
+                          <option value="elevated">Full / Sudo</option>
+                        </select>
+                      </>
+                    }
+                    categoryPills={
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setSshCategoryFilter('all')}
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
+                            sshCategoryFilter === 'all'
+                              ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/50'
+                              : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                          }`}
+                        >
+                          Semua ({sshHosts.length})
+                        </button>
+                        {sshCategoryStats.categories.map((cat) => (
+                          <button
+                            key={cat.name}
+                            type="button"
+                            onClick={() => setSshCategoryFilter(cat.name)}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all flex items-center gap-1 ${
+                              sshCategoryFilter === cat.name
+                                ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/50'
+                                : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                            }`}
+                          >
+                            <Tag className="w-2.5 h-2.5" />
+                            {cat.name} ({cat.count})
+                          </button>
+                        ))}
+                        {sshCategoryStats.uncategorized > 0 && (
                           <button
                             type="button"
-                            onClick={handleResetSshFilters}
-                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-sm"
+                            onClick={() => setSshCategoryFilter('__uncategorized__')}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
+                              sshCategoryFilter === '__uncategorized__'
+                                ? 'bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/50'
+                                : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                            }`}
                           >
-                            Reset Filter
+                            Tanpa Kategori ({sshCategoryStats.uncategorized})
                           </button>
-                        </div>
-                      ) : sshViewMode === 'list' ? (
-                        <div className={`overflow-x-auto rounded-xl border transition-opacity duration-200 ${config.remote_ssh_mcp_enabled === false ? 'opacity-45 pointer-events-none select-none grayscale-[35%]' : ''} ${effectiveTheme === 'dark' ? 'border-slate-800/80' : 'border-slate-200'}`}>
-                          <table className="w-full text-left border-collapse text-xs">
-                            <thead className={effectiveTheme === 'dark' ? 'bg-[#071215] text-slate-400 border-b border-slate-800/80' : 'bg-slate-50 text-slate-600 border-b border-slate-200'}>
-                              <tr>
-                                <th className="py-2 px-3 font-semibold">Alias & Deskripsi</th>
-                                <th className="py-2 px-3 font-semibold">Kategori</th>
-                                <th className="py-2 px-3 font-semibold">Endpoint</th>
-                                <th className="py-2 px-3 font-semibold">Tier</th>
-                                <th className="py-2 px-3 font-semibold">Status & Ping</th>
-                                <th className="py-2 px-3 font-semibold">Akses</th>
-                                <th className="py-2 px-3 font-semibold text-right">Aksi</th>
-                              </tr>
-                            </thead>
-                            <tbody className={effectiveTheme === 'dark' ? 'divide-y divide-slate-800/60 bg-[#0d191c]' : 'divide-y divide-slate-100 bg-white'}>
-                              {filteredSshHosts.map((h) => (
-                                <tr
-                                  key={h.id}
-                                  className={`transition-colors ${
-                                    h.enabled === false ? 'opacity-60' : ''
-                                  } ${effectiveTheme === 'dark' ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50/80'}`}
-                                >
-                                  <td className="py-2 px-3 min-w-[180px]">
-                                    <div className={`font-mono font-bold text-xs ${effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'}`}>
-                                      {h.alias}
-                                    </div>
-                                    {h.description && (
-                                      <div className={`text-[10px] line-clamp-1 ${effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
-                                        {h.description}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="py-2 px-3 whitespace-nowrap">
-                                    {h.category ? (
-                                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
-                                        effectiveTheme === 'dark'
-                                          ? 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30'
-                                          : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                      }`}>
-                                        <Tag className="w-2.5 h-2.5" />
-                                        {h.category}
-                                      </span>
-                                    ) : (
-                                      <span className="text-[10px] text-slate-400">—</span>
-                                    )}
-                                  </td>
-                                  <td className="py-2 px-3 whitespace-nowrap">
-                                    <span className={`px-2 py-0.5 rounded text-[11px] font-mono border ${
-                                      effectiveTheme === 'dark'
-                                        ? 'bg-[#040d10] text-slate-300 border-slate-800/80'
-                                        : 'bg-slate-50 text-slate-700 border-slate-200'
-                                    }`}>
-                                      {h.user}@{h.host}:{h.port}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 px-3 whitespace-nowrap">
-                                    <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider border ${
-                                      h.tier === 'production'
-                                        ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
-                                        : (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
-                                    }`}>
-                                      {h.tier}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 px-3 whitespace-nowrap">
-                                    <div className="flex items-center gap-1.5">
-                                      <button
-                                        onClick={() => handleToggleSshEnabled(h.id, h.enabled !== false)}
-                                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1 ${
-                                          h.enabled !== false
-                                            ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
-                                            : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200')
-                                        }`}
-                                        title="Klik untuk mengaktifkan / menonaktifkan host ini"
-                                      >
-                                        <span className={`w-1.5 h-1.5 rounded-full ${h.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                                        {h.enabled !== false ? 'AKTIF' : 'OFF'}
-                                      </button>
-                                      <button
-                                        onClick={() => handlePingHostCard(h)}
-                                        disabled={hostPingStatus[h.id]?.testing || h.enabled === false}
-                                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono border transition-all flex items-center gap-1 disabled:opacity-40 ${
-                                          hostPingStatus[h.id]?.testing
-                                            ? (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
-                                            : hostPingStatus[h.id]?.success === true
-                                            ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
-                                            : hostPingStatus[h.id]?.success === false
-                                            ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
-                                            : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100')
-                                        }`}
-                                        title={hostPingStatus[h.id]?.message || "Klik untuk ping dan tes uji koneksi SSH ke VM ini"}
-                                      >
-                                        {hostPingStatus[h.id]?.testing ? (
-                                          <RefreshCw className="w-2.5 h-2.5 animate-spin" />
-                                        ) : (
-                                          <Zap className="w-2.5 h-2.5 text-amber-500" />
-                                        )}
-                                        {hostPingStatus[h.id]?.testing
-                                          ? '...'
-                                          : hostPingStatus[h.id]?.success === true
-                                          ? `${hostPingStatus[h.id]?.latency_ms}ms`
-                                          : hostPingStatus[h.id]?.success === false
-                                          ? 'GAGAL'
-                                          : 'PING'}
-                                      </button>
-                                    </div>
-                                  </td>
-                                  <td className="py-2 px-3 whitespace-nowrap">
-                                    <button
-                                      onClick={() => handleToggleSshElevation(h.id, h.allow_elevated)}
-                                      disabled={h.enabled === false}
-                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all disabled:opacity-40 ${
-                                        h.allow_elevated
-                                          ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60 hover:bg-[#4a3614]' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89] hover:bg-[#fef0c7]')
-                                          : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100')
-                                      }`}
-                                      title="Klik untuk mengubah izin Read-Only vs Full"
-                                    >
-                                      {h.allow_elevated ? '⚡ FULL' : '🔒 RO'}
-                                    </button>
-                                  </td>
-                                  <td className="py-2 px-3 whitespace-nowrap text-right">
-                                    <div className="inline-flex items-center gap-1">
-                                      <button
-                                        onClick={() => handleOpenEditSsh(h)}
-                                        className={`p-1 rounded transition-colors ${effectiveTheme === 'dark' ? 'text-slate-500 hover:text-cyan-400' : 'text-slate-400 hover:text-slate-700'}`}
-                                        title="Edit / Perbarui Host SSH"
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        onClick={() => handleRemoveSshHost(h.id, h.alias)}
-                                        className={`p-1 rounded transition-colors ${effectiveTheme === 'dark' ? 'text-slate-500 hover:text-rose-400' : 'text-slate-400 hover:text-rose-600'}`}
-                                        title="Hapus Host SSH"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : (
-                        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 transition-opacity duration-200 ${config.remote_ssh_mcp_enabled === false ? 'opacity-45 pointer-events-none select-none grayscale-[35%]' : ''}`}>
-                          {filteredSshHosts.map((h) => (
-                            <div
-                              key={h.id}
-                              className={`p-3.5 rounded-xl border transition-all duration-200 flex flex-col justify-between ${
-                                effectiveTheme === 'dark'
-                                  ? h.enabled !== false
-                                    ? 'bg-[#0d191c] border-emerald-500/50 hover:border-emerald-400 shadow-[0_4px_16px_-4px_rgba(34,197,94,0.22)] ring-1 ring-emerald-500/20'
-                                    : 'bg-[#071215]/60 border-dashed border-slate-800/80 opacity-60 hover:opacity-90'
-                                  : h.enabled !== false
-                                  ? 'bg-white border-emerald-500/50 hover:border-emerald-500 shadow-[0_2px_8px_rgba(16,185,129,0.12)] ring-1 ring-emerald-400/20'
-                                  : 'bg-white/80 border-dashed border-slate-300 opacity-65 hover:opacity-95 shadow-xs'
-                              }`}
-                            >
-                              <div>
-                                <div className="flex items-center justify-between mb-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
-                                      h.enabled !== false
-                                        ? (effectiveTheme === 'dark' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-emerald-50 text-emerald-600 border-emerald-200')
-                                        : (effectiveTheme === 'dark' ? 'bg-slate-800/50 text-slate-500 border-slate-700/50' : 'bg-slate-100 text-slate-400 border-slate-200')
-                                    }`}>
-                                      <Terminal className="w-3.5 h-3.5" />
-                                    </div>
-                                    <span className={`font-mono text-xs font-bold truncate ${effectiveTheme === 'dark' ? 'text-white' : 'text-slate-900'}`}>
-                                      {h.alias}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider border ${
-                                      h.tier === 'production'
-                                        ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
-                                        : (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
-                                    }`}>
-                                      {h.tier}
-                                    </span>
-                                    <button
-                                      onClick={() => handleOpenEditSsh(h)}
-                                      className={`p-1 rounded transition-colors ${effectiveTheme === 'dark' ? 'text-slate-500 hover:text-cyan-400' : 'text-slate-400 hover:text-slate-700'}`}
-                                      title="Edit / Perbarui Host SSH"
-                                    >
-                                      <Edit3 className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      onClick={() => handleRemoveSshHost(h.id, h.alias)}
-                                      className={`p-1 rounded transition-colors ${effectiveTheme === 'dark' ? 'text-slate-500 hover:text-rose-400' : 'text-slate-400 hover:text-rose-600'}`}
-                                      title="Hapus Host SSH"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  </div>
+                        )}
+                      </>
+                    }
+                    renderCard={(h) => {
+                      const ping = hostPingStatus[h.id];
+                      return (
+                        <Card
+                          className={`p-3.5 duration-200 flex flex-col justify-between ${
+                            h.enabled !== false
+                              ? effectiveTheme === 'dark'
+                                ? 'border-emerald-500/50 hover:border-emerald-400 shadow-[0_4px_16px_-4px_rgba(34,197,94,0.22)] ring-1 ring-emerald-500/20'
+                                : 'border-emerald-500/50 hover:border-emerald-500 shadow-[0_2px_8px_rgba(16,185,129,0.12)] ring-1 ring-emerald-400/20'
+                              : 'border-dashed opacity-65 hover:opacity-95'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                                  h.enabled !== false
+                                    ? (effectiveTheme === 'dark' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-emerald-50 text-emerald-600 border-emerald-200')
+                                    : 'bg-muted text-muted-foreground border-border'
+                                }`}>
+                                  <Terminal className="w-3.5 h-3.5" />
                                 </div>
-                                
-                                <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                                  <span className={`px-2 py-0.5 rounded text-[11px] font-mono border inline-block truncate max-w-full ${
-                                    effectiveTheme === 'dark'
-                                      ? 'bg-[#040d10] text-slate-300 border-slate-800/80'
-                                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                                  }`}>
-                                    {h.user}@{h.host}:{h.port}
-                                  </span>
-                                  {h.category && (
-                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
-                                      effectiveTheme === 'dark'
-                                        ? 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30'
-                                        : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                    }`}>
-                                      <Tag className="w-2.5 h-2.5" />
-                                      {h.category}
-                                    </span>
-                                  )}
-                                </div>
-
-                                {h.description && (
-                                  <div className={`text-[10px] line-clamp-1 mb-2 ${effectiveTheme === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}>
-                                    {h.description}
-                                  </div>
-                                )}
+                                <span className="font-mono text-xs font-bold truncate text-foreground">
+                                  {h.alias}
+                                </span>
                               </div>
-
-                              <div className={`pt-2.5 mt-auto border-t flex items-center justify-between gap-1.5 ${effectiveTheme === 'dark' ? 'border-slate-800/60' : 'border-slate-100'}`}>
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    onClick={() => handleToggleSshEnabled(h.id, h.enabled !== false)}
-                                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1.5 ${
-                                      h.enabled !== false
-                                        ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
-                                        : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200')
-                                    }`}
-                                    title="Klik untuk mengaktifkan / menonaktifkan host ini"
-                                  >
-                                    <span className={`w-1.5 h-1.5 rounded-full ${h.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                                    {h.enabled !== false ? 'AKTIF' : 'NON-AKTIF'}
-                                  </button>
-                                  <button
-                                    onClick={() => handlePingHostCard(h)}
-                                    disabled={hostPingStatus[h.id]?.testing || h.enabled === false}
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono border transition-all flex items-center gap-1 disabled:opacity-40 ${
-                                      hostPingStatus[h.id]?.testing
-                                        ? (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
-                                        : hostPingStatus[h.id]?.success === true
-                                        ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
-                                        : hostPingStatus[h.id]?.success === false
-                                        ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
-                                        : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100')
-                                    }`}
-                                    title={hostPingStatus[h.id]?.message || "Klik untuk ping dan tes uji koneksi SSH ke VM ini"}
-                                  >
-                                    {hostPingStatus[h.id]?.testing ? (
-                                      <RefreshCw className="w-2.5 h-2.5 animate-spin" />
-                                    ) : (
-                                      <Zap className="w-2.5 h-2.5 text-amber-500" />
-                                    )}
-                                    {hostPingStatus[h.id]?.testing
-                                      ? 'PROBING...'
-                                      : hostPingStatus[h.id]?.success === true
-                                      ? `${hostPingStatus[h.id]?.latency_ms}ms ✓`
-                                      : hostPingStatus[h.id]?.success === false
-                                      ? 'GAGAL ✕'
-                                      : 'TEST PING'}
-                                  </button>
-                                </div>
-                                <button
-                                  onClick={() => handleToggleSshElevation(h.id, h.allow_elevated)}
-                                  disabled={h.enabled === false}
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all disabled:opacity-40 ${
-                                    h.allow_elevated
-                                      ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60 hover:bg-[#4a3614]' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89] hover:bg-[#fef0c7]')
-                                      : (effectiveTheme === 'dark' ? 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100')
-                                  }`}
-                                  title="Klik untuk mengubah izin Read-Only vs Full"
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Badge
+                                  variant={h.tier === 'production' ? 'destructive' : 'info'}
+                                  className="text-[9px] font-bold uppercase tracking-wider"
                                 >
-                                  {h.allow_elevated ? '⚡ FULL' : '🔒 READ-ONLY'}
-                                </button>
+                                  {h.tier}
+                                </Badge>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  onClick={() => handleOpenEditSsh(h)}
+                                  className="hover:text-cyan-500"
+                                  title="Edit / Perbarui Host SSH"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  onClick={() => handleRemoveSshHost(h.id, h.alias)}
+                                  className="hover:text-rose-500"
+                                  title="Hapus Host SSH"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </Button>
                               </div>
                             </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+
+                            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded text-[11px] font-mono border border-border bg-muted/40 text-foreground inline-block truncate max-w-full">
+                                {h.user}@{h.host}:{h.port}
+                              </span>
+                              {h.category && (
+                                <Badge variant="indigo">
+                                  <Tag className="w-2.5 h-2.5" />
+                                  {h.category}
+                                </Badge>
+                              )}
+                            </div>
+
+                            {h.description && (
+                              <div className="text-[10px] line-clamp-1 mb-2 text-muted-foreground">
+                                {h.description}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-2.5 mt-auto border-t border-border/60 flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSshEnabled(h.id, h.enabled !== false)}
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold tracking-wider border transition-all flex items-center gap-1.5 ${
+                                  h.enabled !== false
+                                    ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60 hover:bg-[#154637]' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5] hover:bg-[#d1fadf]')
+                                    : 'bg-muted text-muted-foreground border-border hover:text-foreground'
+                                }`}
+                                title="Klik untuk mengaktifkan / menonaktifkan host ini"
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${h.enabled !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                                {h.enabled !== false ? 'AKTIF' : 'NON-AKTIF'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePingHostCard(h)}
+                                disabled={ping?.testing || h.enabled === false}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono border transition-all flex items-center gap-1 disabled:opacity-40 ${
+                                  ping?.testing
+                                    ? (effectiveTheme === 'dark' ? 'bg-[#142b4f] text-[#8fbaff] border-[#3b82f6]/60' : 'bg-[#f0f9ff] text-[#026aa2] border-[#b9e6fe]')
+                                    : ping?.success === true
+                                    ? (effectiveTheme === 'dark' ? 'bg-[#0f3328] text-[#5dd6a5] border-[#16a25f]/60' : 'bg-[#ecfdf3] text-[#087a4f] border-[#a6f4c5]')
+                                    : ping?.success === false
+                                    ? (effectiveTheme === 'dark' ? 'bg-[#3b1919] text-[#ff8f8f] border-[#ef4444]/60' : 'bg-[#fef3f2] text-[#bf3636] border-[#fecdca]')
+                                    : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground'
+                                }`}
+                                title={ping?.message || "Klik untuk ping dan tes uji koneksi SSH ke VM ini"}
+                              >
+                                {ping?.testing ? (
+                                  <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                                ) : (
+                                  <Zap className="w-2.5 h-2.5 text-amber-500" />
+                                )}
+                                {ping?.testing
+                                  ? 'PROBING...'
+                                  : ping?.success === true
+                                  ? `${ping?.latency_ms}ms ✓`
+                                  : ping?.success === false
+                                  ? 'GAGAL ✕'
+                                  : 'TEST PING'}
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSshElevation(h.id, h.allow_elevated)}
+                              disabled={h.enabled === false}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all disabled:opacity-40 ${
+                                h.allow_elevated
+                                  ? (effectiveTheme === 'dark' ? 'bg-[#38280f] text-[#f4cf8b] border-[#d9a46c]/60 hover:bg-[#4a3614]' : 'bg-[#fffaeb] text-[#a05600] border-[#fedf89] hover:bg-[#fef0c7]')
+                                  : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground'
+                              }`}
+                              title="Klik untuk mengubah izin Read-Only vs Full"
+                            >
+                              {h.allow_elevated ? '⚡ FULL' : '🔒 READ-ONLY'}
+                            </button>
+                          </div>
+                        </Card>
+                      );
+                    }}
+                  />
                 </div>
               </div>
             )}
